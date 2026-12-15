@@ -92,7 +92,7 @@ fn analyse_manifest(manifest: &ParsedManifest) -> Vec<Finding> {
 fn recommended_version(
     crate_name: &str,
     issue: &VersionIssue,
-    entry: &crate::db::versions::SdkMajorVersion,
+    _entry: &crate::db::versions::SdkMajorVersion,
 ) -> Option<String> {
     match issue {
         VersionIssue::KnownVulnerable { min_safe } => Some(min_safe.to_string()),
