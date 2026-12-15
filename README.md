@@ -1,0 +1,196 @@
+# Driftwatch
+
+**Stellar/Soroban SDK drift scanner.**
+
+Scan a Rust workspace for outdated, end-of-life, or CVE-affected Stellar SDK
+versions. Applies safe patch-level fixes in place. Integrates into CI with
+a structured JSON output mode and predictable exit codes.
+
+---
+
+## The problem it solves
+
+A November 2026 scan of 5,863 Stellar repos found that **22% were on a
+deprecated soroban-sdk** — and nothing in their build warned them. SDK
+versions on Stellar are tightly coupled to protocol versions and to the
+stellar-cli major: a contract built with soroban-sdk v22 must use
+stellar-cli v22, and that pairing targets Protocol 22. Building with the
+wrong version fails silently until deployment.
+
+[CVE-2026-32322](https://github.com/stellar/rs-soroban-sdk/security/advisories/GHSA-96xm-fv9w-pf3f)
+— an arithmetic overflow in `Bytes::slice`, `Vec::slice`, and `Prng::gen_range`
+in soroban-sdk ≤ 25.0.0 / ≤ 22.0.10 / ≤ 23.5.2 — is the live example:
+it was fixed in 22.0.11 but many projects remain on the vulnerable range.
+
+---
+
+## Install
+
+```bash
+cargo install driftwatch
+```
+
+Or build from source:
+
+```bash
+git clone https://github.com/onitsha-droid/Driftwatch
+cd Driftwatch
+cargo build --release
+./target/release/driftwatch --help
+```
+
+---
+
+## Usage
+
+### Scan a workspace
+
+```
+driftwatch scan [PATH]
+```
+
+Scans all `Cargo.toml` files under `PATH` (default: current directory),
+skipping `target/`, `.git/`, `node_modules/`, and `vendor/`.
+
+**Output example:**
+
+```
+Driftwatch — Stellar SDK Drift Scanner
+────────────────────────────────────────────────────────────
+
+⛔  Known Vulnerabilities (CVE)
+────────────────────────────────────────────────────────────
+
+  → contracts/my-contract/Cargo.toml
+    crate:   soroban-sdk  v22.0.5
+    issue:   KNOWN VULNERABILITY (upgrade to 22.0.11 or later)
+    CVE-2026-32322  Arithmetic overflow in Bytes::slice, Vec::slice,
+                    and Prng::gen_range may corrupt contract state.  [MEDIUM]
+                    https://github.com/stellar/rs-soroban-sdk/security/advisories/...
+                    Fixed in 22.0.11 (available on crates.io)
+    fix:     upgrade to 22.0.11 → run `driftwatch fix`
+
+Summary
+────────────────────────────────────────────────────────────
+  CVE      contracts/my-contract/Cargo.toml    soroban-sdk  22.0.5
+
+  1 finding(s): 1 CVE, 0 EOL, 0 security-only
+```
+
+**Exit codes:**
+
+| Code | Meaning |
+|------|---------|
+| `0` | Clean — no issues found |
+| `1` | CVE found |
+| `2` | EOL or security-only issues found (no active CVE) |
+
+---
+
+### Apply fixes
+
+```
+driftwatch fix [PATH]
+```
+
+Applies patch-level version upgrades in place for all CVE findings.
+Uses [`toml_edit`](https://crates.io/crates/toml_edit) — comments,
+whitespace, and key ordering are preserved. The diff is minimal and reviewable.
+
+**Safety rules:**
+- Only patch-level bumps within the same major are auto-applied.
+- Major-version bumps (e.g. soroban-sdk v22 → v30) are shown as
+  suggestions but never written automatically — they may require code changes.
+
+Preview without writing:
+```
+driftwatch fix --dry-run
+```
+
+---
+
+### Show the version matrix
+
+```
+driftwatch matrix
+```
+
+```
+  crate                major  status       protocol    cli      min safe patch
+  ─────────────────────────────────────────────────────────────────────────────
+  soroban-sdk          v30    current      proto-30    v30      —
+  soroban-sdk          v22    sec-only     proto-22    v22      22.0.11
+  soroban-sdk          v21    eol          proto-21    —        —
+  soroban-sdk          v20    eol          proto-20    —        —
+```
+
+---
+
+### Show tracked CVEs
+
+```
+driftwatch cves
+```
+
+---
+
+### JSON output (CI)
+
+```
+driftwatch scan --json | jq '.[] | select(.issue == "known_vulnerable")'
+```
+
+Each finding in JSON:
+
+```json
+{
+  "manifest": "contracts/foo/Cargo.toml",
+  "crate_name": "soroban-sdk",
+  "current_version": "22.0.5",
+  "issue": "known_vulnerable",
+  "recommended_version": "22.0.11",
+  "cves": [
+    {
+      "id": "CVE-2026-32322",
+      "severity": "MEDIUM",
+      "description": "Arithmetic overflow in Bytes::slice ...",
+      "fixed_in": "22.0.11",
+      "advisory_url": "https://github.com/..."
+    }
+  ]
+}
+```
+
+---
+
+## CI integration
+
+GitHub Actions example:
+
+```yaml
+- name: Check Stellar SDK drift
+  run: |
+    cargo install driftwatch --quiet
+    driftwatch scan --json > drift-report.json
+    cat drift-report.json
+    driftwatch scan   # exits 1 on CVE, 2 on EOL
+```
+
+---
+
+## Tracked crates
+
+`soroban-sdk`, `soroban-spec`, `soroban-token-sdk`, `stellar-sdk`,
+`stellar-xdr`, `soroban-client`
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). To add a new CVE entry, edit
+`src/db/cves.rs` with the advisory source cited in the commit body.
+To update the version matrix, edit `src/db/versions.rs`.
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE).

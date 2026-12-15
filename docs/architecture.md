@@ -1,0 +1,87 @@
+# Architecture
+
+## Module layout
+
+```
+src/
+├── main.rs                  CLI entry point (clap 4 derive)
+│
+├── db/
+│   ├── versions.rs          SDK version matrix: status, protocol pairing,
+│   │                        min safe patch per major
+│   └── cves.rs              CVE database: affected semver range, fixed_in,
+│                            severity, advisory URL
+│
+├── scanner/
+│   ├── finder.rs            WalkDir-based Cargo.toml discovery (skips
+│   │                        target/, .git/, node_modules/, vendor/)
+│   ├── toml_parser.rs       toml_edit parser: extracts tracked deps from
+│   │                        all dependency sections including workspace
+│   └── mod.rs               Orchestrator: finder → parser → db lookup →
+│                            Finding list sorted by severity
+│
+├── reporter/
+│   └── mod.rs               Coloured terminal output + JSON serialisation
+│                            + exit code calculation
+│
+└── fixer/
+    └── mod.rs               Format-preserving in-place TOML version patcher
+                             (patch-level only; major bumps suggested, not applied)
+```
+
+## Data flow
+
+```
+driftwatch scan PATH
+        │
+        ▼
+finder::find_manifests(PATH)
+  └── walks directory, collects all Cargo.toml paths
+        │
+        ▼
+toml_parser::parse_manifest(path) × N
+  └── toml_edit parses file → extracts tracked dep names + versions
+        │
+        ▼
+db::versions::status_for_version(crate, version)
+  └── strips ^ = ~ prefix → parses semver → matches major →
+      returns (SdkMajorVersion, VersionIssue)
+        │
+        ▼
+db::cves::cves_for(crate, version)
+  └── checks all CveEntry ranges → returns matching CVEs
+        │
+        ▼
+scanner::Finding { manifest_path, crate, version, issue, cves, recommended }
+        │
+        ├─→ reporter::print_report()   terminal or JSON
+        └─→ fixer::apply_fixes()       toml_edit in-place write (fix subcommand)
+```
+
+## Key design decisions
+
+**toml_edit over toml**
+The standard `toml` crate parses into a typed value tree and
+re-serialises without preserving comments or key order. `toml_edit`
+operates on a lossless syntax tree, so a version bump produces a
+one-line diff — the same as a human would write.
+
+**Static DB, no network calls**
+The version matrix and CVE database are compiled into the binary.
+This means `driftwatch scan` works offline, in airgapped CI, and in
+Docker without network access. The tradeoff is that the binary must
+be updated to pick up newly published CVEs. The `--json` output is
+designed to be consumed by an upstream orchestrator that can compare
+against a live feed if desired.
+
+**Exit codes for CI**
+Exit 1 on CVE means a CI pipeline can gate on "no known vulnerabilities"
+while permitting EOL/security-only warnings (exit 2) to pass with a
+notification. This is the same pattern as `cargo audit`.
+
+**Major-bump safety**
+soroban-sdk major versions are not interchangeable — v22 targets
+Protocol 22, v30 targets Protocol 30, and the stellar-cli major must
+match. Auto-applying a major bump could silently change the deployment
+target. The fixer restricts itself to patch-level changes within the
+same major and prints an explicit suggestion for major bumps.
