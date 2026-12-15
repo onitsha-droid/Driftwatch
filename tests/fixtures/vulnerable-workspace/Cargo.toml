@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+    "contracts/token",
+    "contracts/swap",
+]
+
+# Root uses an outdated workspace dep — CVE-2026-32322 affected
+[workspace.dependencies]
+soroban-sdk = { version = "22.0.5", features = ["testutils"] }

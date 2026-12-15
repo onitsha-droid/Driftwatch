@@ -13,6 +13,10 @@ rust-version = "1.81"
 name = "driftwatch"
 path = "src/main.rs"
 
+[lib]
+name = "driftwatch"
+path = "src/lib.rs"
+
 [dependencies]
 # TOML parsing — format-preserving so comments and whitespace survive fixes
 toml_edit = "0.22"
@@ -48,3 +52,4 @@ thiserror = "1"
 # Test fixtures and temporary directories
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "rt", "macros"] }
+walkdir = "2"
