@@ -4,24 +4,49 @@
 //! Uses `toml_edit` which preserves comments, whitespace, and ordering
 //! so that the fixer can write changes back without mangling the file.
 
+use std::fmt;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Item};
 
 use crate::db::versions::TRACKED_CRATES;
+
+/// Which table/section a dependency was declared in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepSection {
+    Dependencies,
+    DevDependencies,
+    BuildDependencies,
+    WorkspaceDependencies,
+    Target { target: String, kind: String },
+}
+
+impl fmt::Display for DepSection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Dependencies => write!(f, "dependencies"),
+            Self::DevDependencies => write!(f, "dev-dependencies"),
+            Self::BuildDependencies => write!(f, "build-dependencies"),
+            Self::WorkspaceDependencies => write!(f, "workspace.dependencies"),
+            Self::Target { target, kind } => write!(f, "target.{target}.{kind}"),
+        }
+    }
+}
 
 /// A single dependency entry found in a Cargo.toml.
 #[derive(Debug, Clone)]
 pub struct FoundDep {
-    /// Crate name.
+    /// Actual crate name (resolved from `package = "..."` when renamed).
     pub name: String,
+    /// Key as written in Cargo.toml (used by the fixer to locate the entry).
+    pub dep_key: String,
     /// Version string as written in Cargo.toml (may include ^, =, ~).
     pub version: String,
     /// True if this came from a `[workspace.dependencies]` table.
     pub is_workspace_dep: bool,
     /// Section it appeared in (`dependencies`, `dev-dependencies`, etc.)
-    pub section: String,
+    pub section: DepSection,
 }
 
 /// All Stellar-related dependencies found in one Cargo.toml file.
@@ -42,40 +67,43 @@ pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
 
     let mut deps = Vec::new();
 
-    // Sections that can hold dependencies
-    let dep_sections = [
-        "dependencies",
-        "dev-dependencies",
-        "build-dependencies",
-        "workspace.dependencies",
+    // Top-level dependency sections
+    let top_sections = [
+        ("dependencies", DepSection::Dependencies),
+        ("dev-dependencies", DepSection::DevDependencies),
+        ("build-dependencies", DepSection::BuildDependencies),
     ];
 
-    for section_key in &dep_sections {
-        let is_workspace = section_key.starts_with("workspace.");
-        // Navigate nested keys: "workspace.dependencies" → doc["workspace"]["dependencies"]
-        let table = if is_workspace {
-            doc.get("workspace").and_then(|w| w.get("dependencies"))
-        } else {
-            doc.get(section_key)
-        };
+    for (key, section) in top_sections {
+        if let Some(table) = doc.get(key) {
+            collect_from_table(table, section, false, &mut deps);
+        }
+    }
 
-        let Some(table) = table else { continue };
-        let Some(table) = table.as_table_like() else {
-            continue;
-        };
+    // [workspace.dependencies]
+    if let Some(table) = doc.get("workspace").and_then(|w| w.get("dependencies")) {
+        collect_from_table(table, DepSection::WorkspaceDependencies, true, &mut deps);
+    }
 
-        for (name, value) in table.iter() {
-            if !TRACKED_CRATES.contains(&name) {
+    // [target.<cfg>.(dependencies|dev-dependencies|build-dependencies)]
+    if let Some(target_table) = doc.get("target").and_then(|t| t.as_table_like()) {
+        for (target_cfg, target_item) in target_table.iter() {
+            let Some(cfg_table) = target_item.as_table_like() else {
                 continue;
+            };
+            for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                if let Some(dep_table) = cfg_table.get(kind) {
+                    collect_from_table(
+                        dep_table,
+                        DepSection::Target {
+                            target: target_cfg.to_string(),
+                            kind: kind.to_string(),
+                        },
+                        false,
+                        &mut deps,
+                    );
+                }
             }
-            let version = extract_version(value);
-            let Some(version) = version else { continue };
-            deps.push(FoundDep {
-                name: name.to_string(),
-                version,
-                is_workspace_dep: is_workspace,
-                section: section_key.to_string(),
-            });
         }
     }
 
@@ -85,11 +113,46 @@ pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
     })
 }
 
+fn collect_from_table(
+    item: &Item,
+    section: DepSection,
+    is_workspace_dep: bool,
+    out: &mut Vec<FoundDep>,
+) {
+    let Some(table) = item.as_table_like() else {
+        return;
+    };
+
+    for (dep_key, value) in table.iter() {
+        let real_name = extract_package_name(value).unwrap_or(dep_key);
+        if !TRACKED_CRATES.contains(&real_name) {
+            continue;
+        }
+        let Some(version) = extract_version(value) else {
+            continue;
+        };
+        out.push(FoundDep {
+            name: real_name.to_string(),
+            dep_key: dep_key.to_string(),
+            version,
+            is_workspace_dep,
+            section: section.clone(),
+        });
+    }
+}
+
+fn extract_package_name(value: &Item) -> Option<&str> {
+    value
+        .as_table_like()
+        .and_then(|t| t.get("package"))
+        .and_then(|p| p.as_str())
+}
+
 /// Extract the version string from a dependency value which may be:
 ///   - A string: `soroban-sdk = "22.0.0"`
 ///   - An inline table: `soroban-sdk = { version = "22.0.0", features = [...] }`
 ///   - A workspace reference: `soroban-sdk = { workspace = true }` → skip
-fn extract_version(value: &toml_edit::Item) -> Option<String> {
+fn extract_version(value: &Item) -> Option<String> {
     if let Some(s) = value.as_str() {
         return Some(s.to_string());
     }
@@ -133,7 +196,9 @@ serde = "1"
         let manifest = parse_manifest(f.path()).unwrap();
         assert_eq!(manifest.deps.len(), 1);
         assert_eq!(manifest.deps[0].name, "soroban-sdk");
+        assert_eq!(manifest.deps[0].dep_key, "soroban-sdk");
         assert_eq!(manifest.deps[0].version, "22.0.5");
+        assert_eq!(manifest.deps[0].section, DepSection::Dependencies);
     }
 
     #[test]
@@ -161,6 +226,7 @@ soroban-sdk = { version = "22.0.10", features = ["testutils"] }
         assert_eq!(manifest.deps.len(), 1);
         assert!(manifest.deps[0].is_workspace_dep);
         assert_eq!(manifest.deps[0].version, "22.0.10");
+        assert_eq!(manifest.deps[0].section, DepSection::WorkspaceDependencies);
     }
 
     #[test]
@@ -200,5 +266,40 @@ soroban-spec = "22.0.0"
         );
         let manifest = parse_manifest(f.path()).unwrap();
         assert_eq!(manifest.deps.len(), 2);
+    }
+
+    #[test]
+    fn test_renamed_package_dep_extracted() {
+        let f = temp_toml(
+            r#"
+[dependencies]
+sdk = { package = "soroban-sdk", version = "22.0.5" }
+"#,
+        );
+        let manifest = parse_manifest(f.path()).unwrap();
+        assert_eq!(manifest.deps.len(), 1);
+        assert_eq!(manifest.deps[0].name, "soroban-sdk");
+        assert_eq!(manifest.deps[0].dep_key, "sdk");
+        assert_eq!(manifest.deps[0].version, "22.0.5");
+    }
+
+    #[test]
+    fn test_target_specific_dep_extracted() {
+        let f = temp_toml(
+            r#"
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+soroban-sdk = { version = "22.0.5", features = ["testutils"] }
+"#,
+        );
+        let manifest = parse_manifest(f.path()).unwrap();
+        assert_eq!(manifest.deps.len(), 1);
+        assert_eq!(manifest.deps[0].name, "soroban-sdk");
+        assert_eq!(
+            manifest.deps[0].section,
+            DepSection::Target {
+                target: "cfg(not(target_family = \"wasm\"))".to_string(),
+                kind: "dependencies".to_string(),
+            }
+        );
     }
 }

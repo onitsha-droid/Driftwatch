@@ -210,13 +210,16 @@ mod tests {
     use tempfile::TempDir;
 
     use crate::db::versions::VersionIssue;
-    use crate::scanner::Finding;
+    use crate::scanner::{DepSection, Finding};
 
     fn make_finding(path: &Path, version: &str, recommended: &str) -> Finding {
         Finding {
             manifest_path: path.to_path_buf(),
             crate_name: "soroban-sdk".into(),
+            dep_key: "soroban-sdk".into(),
+            section: DepSection::Dependencies,
             current_version: version.into(),
+            resolved_version: None,
             issue: VersionIssue::KnownVulnerable {
                 min_safe: "22.0.11",
             },
@@ -301,7 +304,10 @@ soroban-sdk = { version = "22.0.5", features = ["testutils"] }
         let finding = Finding {
             manifest_path: cargo.clone(),
             crate_name: "soroban-sdk".into(),
+            dep_key: "soroban-sdk".into(),
+            section: DepSection::Dependencies,
             current_version: "22.0.5".into(),
+            resolved_version: None,
             issue: VersionIssue::EndOfLife,
             cves: vec![],
             recommended_version: Some("30.0.0".into()),

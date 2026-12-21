@@ -1,4 +1,5 @@
 pub mod finder;
+pub mod lockfile;
 pub mod toml_parser;
 
 use std::path::Path;
@@ -9,14 +10,30 @@ use crate::db::{
     cves::cves_for,
     versions::{status_for_version, VersionIssue},
 };
+use lockfile::LockfileIndex;
+pub use toml_parser::DepSection;
 use toml_parser::ParsedManifest;
+
+/// Options controlling how a workspace scan is performed.
+#[derive(Debug, Default, Clone)]
+pub struct ScanOptions {
+    /// Directory names to exclude in addition to the built-in exclusions.
+    pub exclude: Vec<String>,
+    /// When true, do not consult `Cargo.lock` for resolved versions.
+    pub ignore_lockfile: bool,
+}
 
 /// A single finding from the scan — one dependency in one file.
 #[derive(Debug)]
 pub struct Finding {
     pub manifest_path: std::path::PathBuf,
     pub crate_name: String,
+    /// Key as written in Cargo.toml (differs from `crate_name` when renamed).
+    pub dep_key: String,
+    pub section: DepSection,
     pub current_version: String,
+    /// Exact version resolved from `Cargo.lock`, when available.
+    pub resolved_version: Option<String>,
     pub issue: VersionIssue,
     pub cves: Vec<&'static crate::db::cves::CveEntry>,
     /// Recommended version to upgrade to, if applicable.
@@ -33,16 +50,27 @@ impl Finding {
     }
 }
 
-/// Run a full scan over a directory tree.
+/// Run a full scan over a directory tree with default options.
 /// Returns one Finding per (manifest, dep) pair that has an issue.
 pub fn scan(root: &Path) -> Result<Vec<Finding>> {
-    let manifest_paths = finder::find_manifests(root)?;
+    scan_with_options(root, &ScanOptions::default())
+}
+
+/// Run a full scan over a directory tree with explicit `ScanOptions`.
+pub fn scan_with_options(root: &Path, options: &ScanOptions) -> Result<Vec<Finding>> {
+    let manifest_paths = finder::find_manifests_with_excludes(root, &options.exclude)?;
+    let lockfile_index = if options.ignore_lockfile {
+        LockfileIndex::default()
+    } else {
+        LockfileIndex::from_root(root, &options.exclude)
+    };
     let mut all_findings = Vec::new();
 
     for path in &manifest_paths {
         match toml_parser::parse_manifest(path) {
             Ok(manifest) => {
-                let findings = analyse_manifest(&manifest);
+                let findings =
+                    analyse_manifest(&manifest, &lockfile_index, options.ignore_lockfile);
                 all_findings.extend(findings);
             }
             Err(e) => {
@@ -65,24 +93,41 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>> {
     Ok(all_findings)
 }
 
-fn analyse_manifest(manifest: &ParsedManifest) -> Vec<Finding> {
+fn analyse_manifest(
+    manifest: &ParsedManifest,
+    lockfile_index: &LockfileIndex,
+    ignore_lockfile: bool,
+) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     for dep in &manifest.deps {
-        let Some((entry, issue)) = status_for_version(&dep.name, &dep.version) else {
+        let resolved_version = if ignore_lockfile {
+            None
+        } else {
+            lockfile_index
+                .resolve(&manifest.path, &dep.name, &dep.version)
+                .map(|v| v.to_string())
+        };
+
+        let effective_version = resolved_version.as_deref().unwrap_or(&dep.version);
+
+        let Some((entry, issue)) = status_for_version(&dep.name, effective_version) else {
             continue;
         };
         if matches!(issue, VersionIssue::None) {
             continue;
         }
 
-        let cves = cves_for(&dep.name, &dep.version);
+        let cves = cves_for(&dep.name, effective_version);
         let recommended = recommended_version(&dep.name, &issue, entry);
 
         findings.push(Finding {
             manifest_path: manifest.path.clone(),
             crate_name: dep.name.clone(),
+            dep_key: dep.dep_key.clone(),
+            section: dep.section.clone(),
             current_version: dep.version.clone(),
+            resolved_version,
             issue,
             cves,
             recommended_version: recommended,
@@ -185,5 +230,71 @@ soroban-sdk = "20.5.0"
         let findings = scan(dir.path()).unwrap();
         assert_eq!(findings.len(), 1);
         assert!(matches!(findings[0].issue, VersionIssue::EndOfLife));
+    }
+
+    #[test]
+    fn test_scan_uses_cargo_lock_when_patched() {
+        let dir = tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsoroban-sdk = \"22\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.lock"),
+            "version = 4\n\n[[package]]\nname = \"soroban-sdk\"\nversion = \"22.0.11\"\n",
+        )
+        .unwrap();
+
+        let findings = scan(dir.path()).unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].issue, VersionIssue::SecurityOnly);
+        assert_eq!(findings[0].resolved_version.as_deref(), Some("22.0.11"));
+    }
+
+    #[test]
+    fn test_scan_uses_cargo_lock_when_vulnerable() {
+        let dir = tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsoroban-sdk = \"22\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.lock"),
+            "version = 4\n\n[[package]]\nname = \"soroban-sdk\"\nversion = \"22.0.5\"\n",
+        )
+        .unwrap();
+
+        let findings = scan(dir.path()).unwrap();
+        assert_eq!(findings.len(), 1);
+        assert!(findings[0].is_critical());
+        assert_eq!(findings[0].resolved_version.as_deref(), Some("22.0.5"));
+    }
+
+    #[test]
+    fn test_scan_with_exclude_skips_dir() {
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("examples")).unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            "[package]\nname = \"root\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("examples/Cargo.toml"),
+            "[package]\nname = \"ex\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsoroban-sdk = \"20.0.0\"\n",
+        )
+        .unwrap();
+
+        let findings = scan_with_options(
+            dir.path(),
+            &ScanOptions {
+                exclude: vec!["examples".to_string()],
+                ignore_lockfile: false,
+            },
+        )
+        .unwrap();
+        assert!(findings.is_empty());
     }
 }
