@@ -83,6 +83,26 @@ pub const SDK_MATRIX: &[SdkMajorVersion] = &[
     },
     SdkMajorVersion {
         crate_name: "soroban-sdk",
+        major: 25,
+        // CVE-2026-32322 is fixed in 25.3.0+
+        min_safe_patch: Some("25.3.0"),
+        status: SupportStatus::SecurityOnly,
+        protocol: 25,
+        paired_cli_major: Some(25),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-sdk",
+        major: 23,
+        // CVE-2026-32322 is fixed in 23.5.3+
+        min_safe_patch: Some("23.5.3"),
+        status: SupportStatus::EndOfLife,
+        protocol: 23,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-sdk",
         major: 22,
         // CVE-2026-32322 is fixed in 22.0.11+
         // Source: https://github.com/stellar/rs-soroban-sdk/security/advisories/GHSA-96xm-fv9w-pf3f
@@ -149,19 +169,39 @@ pub fn status_for_version(
     crate_name: &str,
     version_str: &str,
 ) -> Option<(&'static SdkMajorVersion, VersionIssue)> {
-    let parsed =
-        Version::parse(version_str.trim_start_matches('^').trim_start_matches('=')).ok()?;
+    let parsed = crate::db::parse_cargo_version(version_str)?;
 
     let candidates = versions_for(crate_name);
     if candidates.is_empty() {
         return None;
     }
 
-    // Find the matrix entry matching this major
-    let entry = candidates.into_iter().find(|v| v.major == parsed.major)?;
+    // Find the matrix entry matching this major, or fall back to the lowest EOL major
+    // if the crate is older than all tracked majors.
+    let entry = match candidates.iter().copied().find(|v| v.major == parsed.major) {
+        Some(entry) => entry,
+        None => {
+            let lowest = candidates.into_iter().min_by_key(|v| v.major)?;
+            if parsed.major < lowest.major && lowest.status == SupportStatus::EndOfLife {
+                return Some((lowest, VersionIssue::EndOfLife));
+            }
+            return None;
+        }
+    };
 
     let issue = match &entry.status {
-        SupportStatus::EndOfLife => VersionIssue::EndOfLife,
+        SupportStatus::EndOfLife => {
+            if let Some(min_safe) = entry.min_safe_patch {
+                let min = Version::parse(min_safe).expect("valid semver in DB");
+                if parsed < min {
+                    VersionIssue::KnownVulnerable { min_safe }
+                } else {
+                    VersionIssue::EndOfLife
+                }
+            } else {
+                VersionIssue::EndOfLife
+            }
+        }
         SupportStatus::SecurityOnly => {
             if let Some(min_safe) = entry.min_safe_patch {
                 let min = Version::parse(min_safe).expect("valid semver in DB");
@@ -265,5 +305,46 @@ mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn test_cargo_semver_shorthands_and_operators() {
+        for spec in ["22", "22.0", "~22.0.5", "=22.0.5"] {
+            let (_, issue) = status_for_version("soroban-sdk", spec).unwrap();
+            assert_eq!(
+                issue,
+                VersionIssue::KnownVulnerable {
+                    min_safe: "22.0.11"
+                },
+                "expected KnownVulnerable for {spec}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_old_unlisted_major_is_eol() {
+        let (_, issue) = status_for_version("soroban-sdk", "19.0.0").unwrap();
+        assert_eq!(issue, VersionIssue::EndOfLife);
+    }
+
+    #[test]
+    fn test_v23_and_v25_matrix_entries() {
+        let (_, v23_vuln) = status_for_version("soroban-sdk", "23.5.2").unwrap();
+        assert_eq!(
+            v23_vuln,
+            VersionIssue::KnownVulnerable { min_safe: "23.5.3" }
+        );
+
+        let (_, v23_patched_eol) = status_for_version("soroban-sdk", "23.5.3").unwrap();
+        assert_eq!(v23_patched_eol, VersionIssue::EndOfLife);
+
+        let (_, v25_vuln) = status_for_version("soroban-sdk", "25.0.0").unwrap();
+        assert_eq!(
+            v25_vuln,
+            VersionIssue::KnownVulnerable { min_safe: "25.3.0" }
+        );
+
+        let (_, v25_safe) = status_for_version("soroban-sdk", "25.3.0").unwrap();
+        assert_eq!(v25_safe, VersionIssue::SecurityOnly);
     }
 }

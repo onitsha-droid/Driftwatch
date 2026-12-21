@@ -229,7 +229,13 @@ fn cmd_cves() {
             cve.severity.label().yellow()
         );
         println!("  crate:    {}", cve.crate_name.bold());
-        println!("  affected: {}", cve.affected_range);
+        let ranges = cve
+            .affected_ranges
+            .iter()
+            .map(|r| r.range)
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("  affected: {}", ranges);
         println!("  fixed in: {}", cve.fixed_in.green());
         println!("  {}", cve.description);
         println!("  {}", cve.advisory_url.dimmed());
