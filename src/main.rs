@@ -142,18 +142,32 @@ fn cmd_fix(path: &Path, dry_run: bool) -> Result<()> {
         );
     }
 
-    fixer::apply_fixes(&findings, dry_run)?;
+    let summary = fixer::apply_fixes_detailed(&findings, dry_run)?;
 
     if !dry_run {
         println!();
-        println!(
-            "{}",
-            "✓ Done. Run `cargo build` to verify the updated workspace compiles.".green()
-        );
-        println!(
-            "{}",
-            "  Major-version upgrades (e.g. v22 → v30) must be applied manually.".dimmed()
-        );
+        if summary.files_modified > 0 {
+            println!(
+                "{}",
+                format!(
+                    "✓ Fixed {} dependency(s) across {} file(s). Run `cargo build` to verify.",
+                    summary.deps_fixed, summary.files_modified
+                )
+                .green()
+            );
+        } else {
+            println!("{}", "No files were modified.".yellow());
+        }
+        if summary.deps_skipped_major > 0 {
+            println!(
+                "{}",
+                format!(
+                    "  {} major-version upgrade(s) skipped — apply manually.",
+                    summary.deps_skipped_major
+                )
+                .dimmed()
+            );
+        }
     }
 
     Ok(())

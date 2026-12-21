@@ -1,9 +1,9 @@
 //! Fixer — applies recommended version upgrades to Cargo.toml files.
 //!
-//! The fixer uses the same `toml_edit::DocumentMut` returned by the parser,
-//! mutates the version strings in place, and writes the file back. Because
-//! `toml_edit` is format-preserving, comments, indentation, and key ordering
-//! survive the edit — the diff is minimal and reviewable.
+//! The fixer parses the Cargo.toml with `toml_edit::DocumentMut`, mutates the
+//! version strings in place, validates that the resulting TOML re-parses cleanly,
+//! and writes the file back. Because `toml_edit` is format-preserving, comments,
+//! indentation, and key ordering survive the edit — the diff is minimal and reviewable.
 //!
 //! ## Dry-run mode
 //!
@@ -19,20 +19,35 @@
 //!    applied automatically, because they may require code changes.
 //! 3. Files that fail to re-parse after the edit are not written.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use colored::Colorize;
 use semver::Version;
 
-use crate::scanner::Finding;
+use crate::db::parse_cargo_version;
+use crate::scanner::{DepSection, Finding};
+
+/// Summary of actions taken (or planned in dry-run mode) by the fixer.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FixSummary {
+    pub files_modified: usize,
+    pub deps_fixed: usize,
+    pub deps_skipped_major: usize,
+}
 
 /// Apply fixes for all findings that have a `recommended_version`.
 /// Returns the number of files modified.
 pub fn apply_fixes(findings: &[Finding], dry_run: bool) -> Result<usize> {
-    // Group findings by manifest path so we do one file write per manifest
-    let mut by_file: std::collections::HashMap<&Path, Vec<&Finding>> =
-        std::collections::HashMap::new();
+    Ok(apply_fixes_detailed(findings, dry_run)?.files_modified)
+}
+
+/// Apply fixes for all findings that have a `recommended_version` and return
+/// a detailed `FixSummary`.
+pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSummary> {
+    // Group findings by manifest path in deterministic order so we do one file write per manifest
+    let mut by_file: BTreeMap<&Path, Vec<&Finding>> = BTreeMap::new();
 
     for f in findings {
         if f.recommended_version.is_none() {
@@ -46,17 +61,19 @@ pub fn apply_fixes(findings: &[Finding], dry_run: bool) -> Result<usize> {
 
     if by_file.is_empty() {
         println!("{}", "Nothing to fix.".green());
-        return Ok(0);
+        return Ok(FixSummary::default());
     }
 
-    let mut files_modified = 0;
+    let mut summary = FixSummary::default();
 
     for (path, file_findings) in &by_file {
         match fix_manifest(path, file_findings, dry_run) {
-            Ok(changed) => {
-                if changed {
-                    files_modified += 1;
+            Ok(file_summary) => {
+                if file_summary.deps_fixed > 0 {
+                    summary.files_modified += 1;
                 }
+                summary.deps_fixed += file_summary.deps_fixed;
+                summary.deps_skipped_major += file_summary.deps_skipped_major;
             }
             Err(e) => {
                 eprintln!("⚠  Could not fix {}: {}", path.display(), e);
@@ -64,10 +81,15 @@ pub fn apply_fixes(findings: &[Finding], dry_run: bool) -> Result<usize> {
         }
     }
 
-    Ok(files_modified)
+    Ok(summary)
 }
 
-fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<bool> {
+struct FileFixOutcome {
+    deps_fixed: usize,
+    deps_skipped_major: usize,
+}
+
+fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<FileFixOutcome> {
     let content =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
 
@@ -75,21 +97,23 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<boo
         .parse()
         .with_context(|| format!("re-parsing {}", path.display()))?;
 
-    let mut any_changed = false;
+    let mut outcome = FileFixOutcome {
+        deps_fixed: 0,
+        deps_skipped_major: 0,
+    };
 
     for finding in findings {
-        let recommended = match &finding.recommended_version {
-            Some(v) => v,
-            None => continue,
+        let Some(recommended) = &finding.recommended_version else {
+            continue;
         };
 
         // Safety: only apply patch-level fixes within the same major.
         // If recommended is a different major, skip and suggest manually.
-        let current_clean = finding
-            .current_version
-            .trim_start_matches('^')
-            .trim_start_matches('=');
-        let current_v = Version::parse(current_clean).ok();
+        let effective = finding
+            .resolved_version
+            .as_deref()
+            .unwrap_or(&finding.current_version);
+        let current_v = parse_cargo_version(effective);
         let recommended_v = Version::parse(recommended).ok();
 
         if let (Some(cv), Some(rv)) = (current_v, recommended_v) {
@@ -101,20 +125,22 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<boo
                     finding.current_version.red(),
                     recommended.green()
                 );
+                outcome.deps_skipped_major += 1;
                 continue;
             }
         }
 
-        // Try to update the version in all relevant sections
+        let replacement = format_replacement_version(&finding.current_version, recommended);
         let changed = update_version_in_doc(
             &mut doc,
-            &finding.crate_name,
+            &finding.section,
+            &finding.dep_key,
             &finding.current_version,
-            recommended,
+            &replacement,
         );
 
         if changed {
-            any_changed = true;
+            outcome.deps_fixed += 1;
             if dry_run {
                 println!(
                     "  {} {}  {} {} → {}",
@@ -122,7 +148,7 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<boo
                     path.display(),
                     finding.crate_name.bold(),
                     finding.current_version.red(),
-                    recommended.green()
+                    replacement.green()
                 );
             } else {
                 println!(
@@ -131,76 +157,93 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<boo
                     path.display().to_string().dimmed(),
                     finding.crate_name.bold(),
                     finding.current_version.red(),
-                    recommended.green()
+                    replacement.green()
                 );
             }
         }
     }
 
-    if any_changed && !dry_run {
+    if outcome.deps_fixed > 0 && !dry_run {
         let new_content = doc.to_string();
+        // Safety rule 3: verify the edited TOML re-parses cleanly before writing to disk.
+        new_content
+            .parse::<toml_edit::DocumentMut>()
+            .with_context(|| format!("validating edited TOML for {}", path.display()))?;
         std::fs::write(path, new_content).with_context(|| format!("writing {}", path.display()))?;
     }
 
-    Ok(any_changed)
+    Ok(outcome)
 }
 
-/// Update a crate's version string inside a toml_edit DocumentMut.
-/// Returns true if at least one value was changed.
+/// Preserve leading Cargo version operators (`^`, `=`, `~`) when replacing a version.
+fn format_replacement_version(old_version: &str, recommended: &str) -> String {
+    let trimmed = old_version.trim();
+    if let Some(op) = ["^", "=", "~"]
+        .into_iter()
+        .find(|op| trimmed.starts_with(op))
+    {
+        format!("{op}{recommended}")
+    } else {
+        recommended.to_string()
+    }
+}
+
+/// Update a dependency's version string inside the exact section of `doc`.
+/// Returns true if the value was changed.
 fn update_version_in_doc(
     doc: &mut toml_edit::DocumentMut,
-    crate_name: &str,
+    section: &DepSection,
+    dep_key: &str,
     old_version: &str,
     new_version: &str,
 ) -> bool {
-    let sections = ["dependencies", "dev-dependencies", "build-dependencies"];
-    let mut changed = false;
-
-    for section in &sections {
-        if let Some(table) = doc.get_mut(section).and_then(|v| v.as_table_mut()) {
-            if let Some(dep) = table.get_mut(crate_name) {
-                if let Some(s) = dep.as_str() {
-                    if s == old_version {
-                        *dep = toml_edit::value(new_version);
-                        changed = true;
-                    }
-                } else if let Some(t) = dep.as_table_like_mut() {
-                    if let Some(v) = t.get_mut("version") {
-                        if v.as_str() == Some(old_version) {
-                            *v = toml_edit::value(new_version);
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Also try [workspace.dependencies]
-    if let Some(workspace) = doc.get_mut("workspace").and_then(|v| v.as_table_mut()) {
-        if let Some(table) = workspace
+    let table = match section {
+        DepSection::Dependencies => doc
             .get_mut("dependencies")
-            .and_then(|v| v.as_table_mut())
-        {
-            if let Some(dep) = table.get_mut(crate_name) {
-                if let Some(s) = dep.as_str() {
-                    if s == old_version {
-                        *dep = toml_edit::value(new_version);
-                        changed = true;
-                    }
-                } else if let Some(t) = dep.as_table_like_mut() {
-                    if let Some(v) = t.get_mut("version") {
-                        if v.as_str() == Some(old_version) {
-                            *v = toml_edit::value(new_version);
-                            changed = true;
-                        }
-                    }
-                }
+            .and_then(|v| v.as_table_like_mut()),
+        DepSection::DevDependencies => doc
+            .get_mut("dev-dependencies")
+            .and_then(|v| v.as_table_like_mut()),
+        DepSection::BuildDependencies => doc
+            .get_mut("build-dependencies")
+            .and_then(|v| v.as_table_like_mut()),
+        DepSection::WorkspaceDependencies => doc
+            .get_mut("workspace")
+            .and_then(|v| v.as_table_like_mut())
+            .and_then(|w| w.get_mut("dependencies"))
+            .and_then(|v| v.as_table_like_mut()),
+        DepSection::Target { target, kind } => doc
+            .get_mut("target")
+            .and_then(|v| v.as_table_like_mut())
+            .and_then(|t| t.get_mut(target))
+            .and_then(|v| v.as_table_like_mut())
+            .and_then(|cfg| cfg.get_mut(kind))
+            .and_then(|v| v.as_table_like_mut()),
+    };
+
+    let Some(table) = table else {
+        return false;
+    };
+
+    let Some(dep) = table.get_mut(dep_key) else {
+        return false;
+    };
+
+    if let Some(s) = dep.as_str() {
+        if s == old_version {
+            *dep = toml_edit::value(new_version);
+            return true;
+        }
+    } else if let Some(t) = dep.as_table_like_mut() {
+        if let Some(v) = t.get_mut("version") {
+            if v.as_str() == Some(old_version) {
+                *v = toml_edit::value(new_version);
+                return true;
             }
         }
     }
 
-    changed
+    false
 }
 
 #[cfg(test)]
@@ -312,12 +355,82 @@ soroban-sdk = { version = "22.0.5", features = ["testutils"] }
             cves: vec![],
             recommended_version: Some("30.0.0".into()),
         };
-        apply_fixes(&[finding], false).unwrap();
+        let summary = apply_fixes_detailed(&[finding], false).unwrap();
+        assert_eq!(
+            summary,
+            FixSummary {
+                files_modified: 0,
+                deps_fixed: 0,
+                deps_skipped_major: 1,
+            }
+        );
 
         let unchanged = fs::read_to_string(&cargo).unwrap();
         assert!(
             unchanged.contains("22.0.5"),
             "major bump must not be auto-applied"
         );
+    }
+
+    #[test]
+    fn test_preserves_operator_prefixes() {
+        for (old, expected) in [
+            ("^22.0.5", "^22.0.11"),
+            ("=22.0.5", "=22.0.11"),
+            ("~22.0.5", "~22.0.11"),
+            ("22.0.5", "22.0.11"),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let cargo = dir.path().join("Cargo.toml");
+            fs::write(&cargo, format!("[dependencies]\nsoroban-sdk = \"{old}\"\n")).unwrap();
+
+            let finding = make_finding(&cargo, old, "22.0.11");
+            let summary = apply_fixes_detailed(&[finding], false).unwrap();
+            assert_eq!(summary.deps_fixed, 1);
+
+            let updated = fs::read_to_string(&cargo).unwrap();
+            assert!(
+                updated.contains(&format!("\"{expected}\"")),
+                "expected {expected} in {updated}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_fix_target_specific_and_renamed_dep() {
+        let dir = TempDir::new().unwrap();
+        let cargo = dir.path().join("Cargo.toml");
+        fs::write(
+            &cargo,
+            r#"[target.'cfg(not(target_family = "wasm"))'.dependencies]
+sdk = { package = "soroban-sdk", version = "^22.0.5", features = ["testutils"] }
+"#,
+        )
+        .unwrap();
+
+        let finding = Finding {
+            manifest_path: cargo.clone(),
+            crate_name: "soroban-sdk".into(),
+            dep_key: "sdk".into(),
+            section: DepSection::Target {
+                target: "cfg(not(target_family = \"wasm\"))".to_string(),
+                kind: "dependencies".to_string(),
+            },
+            current_version: "^22.0.5".into(),
+            resolved_version: None,
+            issue: VersionIssue::KnownVulnerable {
+                min_safe: "22.0.11",
+            },
+            cves: vec![],
+            recommended_version: Some("22.0.11".into()),
+        };
+
+        let summary = apply_fixes_detailed(&[finding], false).unwrap();
+        assert_eq!(summary.files_modified, 1);
+        assert_eq!(summary.deps_fixed, 1);
+
+        let updated = fs::read_to_string(&cargo).unwrap();
+        assert!(updated.contains("version = \"^22.0.11\""));
+        assert!(updated.contains("package = \"soroban-sdk\""));
     }
 }
