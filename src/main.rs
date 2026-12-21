@@ -1,14 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use colored::Colorize;
 
-mod db;
-mod fixer;
-mod reporter;
-mod scanner;
+use driftwatch::{db, fixer, reporter, scanner};
 
 // ── CLI definition ────────────────────────────────────────────────────────────
 
@@ -75,12 +72,15 @@ enum Commands {
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Scan { path, json, no_exit_code } => {
+        Commands::Scan {
+            path,
+            json,
+            no_exit_code,
+        } => {
             cmd_scan(&path, json, no_exit_code)?;
         }
         Commands::Fix { path, dry_run } => {
@@ -99,7 +99,7 @@ async fn main() -> Result<()> {
 
 // ── Command implementations ───────────────────────────────────────────────────
 
-fn cmd_scan(path: &PathBuf, json: bool, no_exit_code: bool) -> Result<()> {
+fn cmd_scan(path: &Path, json: bool, no_exit_code: bool) -> Result<()> {
     if !json {
         println!("{}", format!("Scanning {}…", path.display()).dimmed());
     }
@@ -117,7 +117,7 @@ fn cmd_scan(path: &PathBuf, json: bool, no_exit_code: bool) -> Result<()> {
     Ok(())
 }
 
-fn cmd_fix(path: &PathBuf, dry_run: bool) -> Result<()> {
+fn cmd_fix(path: &Path, dry_run: bool) -> Result<()> {
     println!("{}", format!("Scanning {}…", path.display()).dimmed());
     let findings = scanner::scan(path)?;
 
@@ -136,14 +136,20 @@ fn cmd_fix(path: &PathBuf, dry_run: bool) -> Result<()> {
         actionable.len().to_string().yellow().bold()
     );
     if dry_run {
-        println!("{}", "  Running in dry-run mode — no files will be modified.\n".dimmed());
+        println!(
+            "{}",
+            "  Running in dry-run mode — no files will be modified.\n".dimmed()
+        );
     }
 
     fixer::apply_fixes(&findings, dry_run)?;
 
     if !dry_run {
         println!();
-        println!("{}", "✓ Done. Run `cargo build` to verify the updated workspace compiles.".green());
+        println!(
+            "{}",
+            "✓ Done. Run `cargo build` to verify the updated workspace compiles.".green()
+        );
         println!(
             "{}",
             "  Major-version upgrades (e.g. v22 → v30) must be applied manually.".dimmed()
@@ -154,7 +160,7 @@ fn cmd_fix(path: &PathBuf, dry_run: bool) -> Result<()> {
 }
 
 fn cmd_matrix() {
-    use db::versions::{SDK_MATRIX, SupportStatus};
+    use db::versions::{SupportStatus, SDK_MATRIX};
 
     println!();
     println!("{}", "Driftwatch — Stellar SDK Version Matrix".bold());
@@ -217,12 +223,16 @@ fn cmd_cves() {
 
     for cve in CVE_DATABASE {
         println!();
-        println!("  {} [{}]", cve.id.red().bold(), cve.severity.label().yellow());
+        println!(
+            "  {} [{}]",
+            cve.id.red().bold(),
+            cve.severity.label().yellow()
+        );
         println!("  crate:    {}", cve.crate_name.bold());
         println!("  affected: {}", cve.affected_range);
         println!("  fixed in: {}", cve.fixed_in.green());
-        println!("  {}",         cve.description);
-        println!("  {}",         cve.advisory_url.dimmed());
+        println!("  {}", cve.description);
+        println!("  {}", cve.advisory_url.dimmed());
     }
     println!();
 }

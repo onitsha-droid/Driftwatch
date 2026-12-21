@@ -26,7 +26,6 @@ use colored::Colorize;
 use semver::Version;
 
 use crate::scanner::Finding;
-use crate::db::versions::VersionIssue;
 
 /// Apply fixes for all findings that have a `recommended_version`.
 /// Returns the number of files modified.
@@ -140,8 +139,7 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<boo
 
     if any_changed && !dry_run {
         let new_content = doc.to_string();
-        std::fs::write(path, new_content)
-            .with_context(|| format!("writing {}", path.display()))?;
+        std::fs::write(path, new_content).with_context(|| format!("writing {}", path.display()))?;
     }
 
     Ok(any_changed)
@@ -155,11 +153,7 @@ fn update_version_in_doc(
     old_version: &str,
     new_version: &str,
 ) -> bool {
-    let sections = [
-        "dependencies",
-        "dev-dependencies",
-        "build-dependencies",
-    ];
+    let sections = ["dependencies", "dev-dependencies", "build-dependencies"];
     let mut changed = false;
 
     for section in &sections {
@@ -184,7 +178,10 @@ fn update_version_in_doc(
 
     // Also try [workspace.dependencies]
     if let Some(workspace) = doc.get_mut("workspace").and_then(|v| v.as_table_mut()) {
-        if let Some(table) = workspace.get_mut("dependencies").and_then(|v| v.as_table_mut()) {
+        if let Some(table) = workspace
+            .get_mut("dependencies")
+            .and_then(|v| v.as_table_mut())
+        {
             if let Some(dep) = table.get_mut(crate_name) {
                 if let Some(s) = dep.as_str() {
                     if s == old_version {
@@ -220,7 +217,9 @@ mod tests {
             manifest_path: path.to_path_buf(),
             crate_name: "soroban-sdk".into(),
             current_version: version.into(),
-            issue: VersionIssue::KnownVulnerable { min_safe: "22.0.11" },
+            issue: VersionIssue::KnownVulnerable {
+                min_safe: "22.0.11",
+            },
             cves: vec![],
             recommended_version: Some(recommended.into()),
         }
@@ -251,7 +250,10 @@ serde = "1"
 
         let updated = fs::read_to_string(&cargo).unwrap();
         assert!(updated.contains("22.0.11"), "version must be updated");
-        assert!(updated.contains("# This comment should survive"), "comment must be preserved");
+        assert!(
+            updated.contains("# This comment should survive"),
+            "comment must be preserved"
+        );
         assert!(!updated.contains("22.0.5"), "old version must be gone");
     }
 
@@ -307,6 +309,9 @@ soroban-sdk = { version = "22.0.5", features = ["testutils"] }
         apply_fixes(&[finding], false).unwrap();
 
         let unchanged = fs::read_to_string(&cargo).unwrap();
-        assert!(unchanged.contains("22.0.5"), "major bump must not be auto-applied");
+        assert!(
+            unchanged.contains("22.0.5"),
+            "major bump must not be auto-applied"
+        );
     }
 }

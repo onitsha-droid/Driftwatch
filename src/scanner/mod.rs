@@ -5,7 +5,10 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use crate::db::{cves::cves_for, versions::{status_for_version, VersionIssue}};
+use crate::db::{
+    cves::cves_for,
+    versions::{status_for_version, VersionIssue},
+};
 use toml_parser::ParsedManifest;
 
 /// A single finding from the scan — one dependency in one file.
@@ -74,7 +77,7 @@ fn analyse_manifest(manifest: &ParsedManifest) -> Vec<Finding> {
         }
 
         let cves = cves_for(&dep.name, &dep.version);
-        let recommended = recommended_version(&dep.name, &issue, &entry);
+        let recommended = recommended_version(&dep.name, &issue, entry);
 
         findings.push(Finding {
             manifest_path: manifest.path.clone(),
@@ -114,8 +117,7 @@ fn recommended_version(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use tempfile::{tempdir, NamedTempFile};
+    use tempfile::tempdir;
 
     #[test]
     fn test_scan_finds_vulnerable_dep() {

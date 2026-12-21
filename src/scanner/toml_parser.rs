@@ -29,8 +29,6 @@ pub struct FoundDep {
 pub struct ParsedManifest {
     pub path: std::path::PathBuf,
     pub deps: Vec<FoundDep>,
-    /// The raw parsed document, retained for the fixer to mutate in place.
-    pub doc: DocumentMut,
 }
 
 /// Parse a single Cargo.toml file and return all tracked Stellar dependencies.
@@ -62,7 +60,9 @@ pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
         };
 
         let Some(table) = table else { continue };
-        let Some(table) = table.as_table_like() else { continue };
+        let Some(table) = table.as_table_like() else {
+            continue;
+        };
 
         for (name, value) in table.iter() {
             if !TRACKED_CRATES.contains(&name) {
@@ -82,7 +82,6 @@ pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
     Ok(ParsedManifest {
         path: path.to_path_buf(),
         deps,
-        doc,
     })
 }
 

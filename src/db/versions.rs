@@ -21,7 +21,7 @@
 //! | 22.x        | 22.x        | 22 Lyra  | ⚠ Supported |
 //! | 21.x and below | —        | —        | ❌ EOL      |
 
-use semver::{Version, VersionReq};
+use semver::Version;
 
 /// Support status of a crate version.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,56 +73,55 @@ pub struct SdkMajorVersion {
 pub const SDK_MATRIX: &[SdkMajorVersion] = &[
     // ── soroban-sdk ──────────────────────────────────────────────────────────
     SdkMajorVersion {
-        crate_name:        "soroban-sdk",
-        major:             30,
-        min_safe_patch:    None, // no known CVEs in v30.x as of Dec 2026
-        status:            SupportStatus::Current,
-        protocol:          30,
-        paired_cli_major:  Some(30),
-        release_url:       "https://github.com/stellar/rs-soroban-sdk/releases",
+        crate_name: "soroban-sdk",
+        major: 30,
+        min_safe_patch: None, // no known CVEs in v30.x as of Dec 2026
+        status: SupportStatus::Current,
+        protocol: 30,
+        paired_cli_major: Some(30),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
     },
     SdkMajorVersion {
-        crate_name:        "soroban-sdk",
-        major:             22,
+        crate_name: "soroban-sdk",
+        major: 22,
         // CVE-2026-32322 is fixed in 22.0.11+
         // Source: https://github.com/stellar/rs-soroban-sdk/security/advisories/GHSA-96xm-fv9w-pf3f
-        min_safe_patch:    Some("22.0.11"),
-        status:            SupportStatus::SecurityOnly,
-        protocol:          22,
-        paired_cli_major:  Some(22),
-        release_url:       "https://github.com/stellar/rs-soroban-sdk/releases",
+        min_safe_patch: Some("22.0.11"),
+        status: SupportStatus::SecurityOnly,
+        protocol: 22,
+        paired_cli_major: Some(22),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
     },
     SdkMajorVersion {
-        crate_name:        "soroban-sdk",
-        major:             21,
-        min_safe_patch:    None,
-        status:            SupportStatus::EndOfLife,
-        protocol:          21,
-        paired_cli_major:  None,
-        release_url:       "https://github.com/stellar/rs-soroban-sdk/releases",
+        crate_name: "soroban-sdk",
+        major: 21,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 21,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
     },
     SdkMajorVersion {
-        crate_name:        "soroban-sdk",
-        major:             20,
-        min_safe_patch:    None,
-        status:            SupportStatus::EndOfLife,
-        protocol:          20,
-        paired_cli_major:  None,
-        release_url:       "https://github.com/stellar/rs-soroban-sdk/releases",
+        crate_name: "soroban-sdk",
+        major: 20,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 20,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
     },
-
     // ── stellar-sdk (TypeScript) — not in Cargo.toml but checked via package.json
     // Noted here for documentation; actual TypeScript scanning happens separately.
 
     // ── soroban-spec ─────────────────────────────────────────────────────────
     SdkMajorVersion {
-        crate_name:        "soroban-spec",
-        major:             22,
-        min_safe_patch:    None,
-        status:            SupportStatus::Current,
-        protocol:          22,
-        paired_cli_major:  None,
-        release_url:       "https://github.com/stellar/rs-soroban-sdk/releases",
+        crate_name: "soroban-spec",
+        major: 22,
+        min_safe_patch: None,
+        status: SupportStatus::Current,
+        protocol: 22,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
     },
 ];
 
@@ -150,8 +149,8 @@ pub fn status_for_version(
     crate_name: &str,
     version_str: &str,
 ) -> Option<(&'static SdkMajorVersion, VersionIssue)> {
-    let parsed = Version::parse(version_str.trim_start_matches('^').trim_start_matches('='))
-        .ok()?;
+    let parsed =
+        Version::parse(version_str.trim_start_matches('^').trim_start_matches('=')).ok()?;
 
     let candidates = versions_for(crate_name);
     if candidates.is_empty() {
@@ -159,9 +158,7 @@ pub fn status_for_version(
     }
 
     // Find the matrix entry matching this major
-    let entry = candidates
-        .into_iter()
-        .find(|v| v.major == parsed.major)?;
+    let entry = candidates.into_iter().find(|v| v.major == parsed.major)?;
 
     let issue = match &entry.status {
         SupportStatus::EndOfLife => VersionIssue::EndOfLife,
@@ -169,9 +166,7 @@ pub fn status_for_version(
             if let Some(min_safe) = entry.min_safe_patch {
                 let min = Version::parse(min_safe).expect("valid semver in DB");
                 if parsed < min {
-                    VersionIssue::KnownVulnerable {
-                        min_safe: min_safe,
-                    }
+                    VersionIssue::KnownVulnerable { min_safe }
                 } else {
                     VersionIssue::SecurityOnly
                 }
@@ -219,7 +214,9 @@ mod tests {
         assert_eq!(entry.major, 22);
         assert!(matches!(
             issue,
-            VersionIssue::KnownVulnerable { min_safe: "22.0.11" }
+            VersionIssue::KnownVulnerable {
+                min_safe: "22.0.11"
+            }
         ));
     }
 
