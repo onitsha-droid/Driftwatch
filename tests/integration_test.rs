@@ -3,9 +3,9 @@
 //! Each fixture lives under tests/fixtures/ and represents a realistic
 //! Stellar multi-contract workspace layout.
 
-use std::path::Path;
-use driftwatch::scanner;
 use driftwatch::db::versions::VersionIssue;
+use driftwatch::scanner;
+use std::path::Path;
 
 fn fixtures() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"))
@@ -23,7 +23,10 @@ fn clean_workspace_produces_no_findings() {
     assert!(
         findings.is_empty(),
         "clean workspace (soroban-sdk 30.0.0) should have no findings; got: {:?}",
-        findings.iter().map(|f| (&f.crate_name, &f.current_version)).collect::<Vec<_>>()
+        findings
+            .iter()
+            .map(|f| (&f.crate_name, &f.current_version))
+            .collect::<Vec<_>>()
     );
 }
 
@@ -63,7 +66,10 @@ fn vulnerable_workspace_finds_cve_and_eol() {
         "CVE finding must be for soroban-sdk"
     );
     assert!(
-        cve_findings[0].cves.iter().any(|c| c.id == "CVE-2026-32322"),
+        cve_findings[0]
+            .cves
+            .iter()
+            .any(|c| c.id == "CVE-2026-32322"),
         "CVE-2026-32322 must be in the CVE list"
     );
 
@@ -78,12 +84,12 @@ fn vulnerable_workspace_finds_cve_and_eol() {
     );
 
     // CVE findings come before EOL in sorted output
-    let first_cve_pos = findings.iter().position(|f| {
-        matches!(f.issue, VersionIssue::KnownVulnerable { .. })
-    });
-    let first_eol_pos = findings.iter().position(|f| {
-        matches!(f.issue, VersionIssue::EndOfLife)
-    });
+    let first_cve_pos = findings
+        .iter()
+        .position(|f| matches!(f.issue, VersionIssue::KnownVulnerable { .. }));
+    let first_eol_pos = findings
+        .iter()
+        .position(|f| matches!(f.issue, VersionIssue::EndOfLife));
     assert!(
         first_cve_pos < first_eol_pos,
         "CVE findings must be sorted before EOL findings"
@@ -189,4 +195,149 @@ fn fixer_upgrades_cve_dep_in_vulnerable_workspace() {
         cve_count_after, 0,
         "after fix, no CVE findings should remain for the patched manifest"
     );
+}
+
+#[test]
+fn renamed_and_target_dep_scanned_and_fixed_preserving_prefix() {
+    use std::fs;
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().expect("temp dir");
+    let cargo = tmp.path().join("Cargo.toml");
+    fs::write(
+        &cargo,
+        r#"[package]
+name = "custom-contract"
+version = "0.1.0"
+edition = "2021"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# Keep this comment
+sdk = { package = "soroban-sdk", version = "^22.0.5", features = ["testutils"] }
+"#,
+    )
+    .unwrap();
+
+    let findings = scanner::scan(tmp.path()).expect("scan must succeed");
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].crate_name, "soroban-sdk");
+    assert!(matches!(
+        findings[0].issue,
+        VersionIssue::KnownVulnerable {
+            min_safe: "22.0.11"
+        }
+    ));
+
+    let summary = driftwatch::fixer::apply_fixes_detailed(&findings, false).unwrap();
+    assert_eq!(summary.files_modified, 1);
+    assert_eq!(summary.deps_fixed, 1);
+
+    let updated = fs::read_to_string(&cargo).unwrap();
+    assert!(updated.contains("version = \"^22.0.11\""));
+    assert!(updated.contains("# Keep this comment"));
+}
+
+#[test]
+fn lockfile_resolution_distinguishes_patched_from_vulnerable() {
+    use std::fs;
+    use tempfile::TempDir;
+
+    let tmp_patched = TempDir::new().unwrap();
+    fs::write(
+        tmp_patched.path().join("Cargo.toml"),
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsoroban-sdk = \"22\"\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp_patched.path().join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"soroban-sdk\"\nversion = \"22.0.11\"\n",
+    )
+    .unwrap();
+
+    let findings_patched = scanner::scan(tmp_patched.path()).unwrap();
+    assert_eq!(findings_patched.len(), 1);
+    assert_eq!(findings_patched[0].issue, VersionIssue::SecurityOnly);
+    assert_eq!(
+        findings_patched[0].resolved_version.as_deref(),
+        Some("22.0.11")
+    );
+
+    let tmp_vuln = TempDir::new().unwrap();
+    fs::write(
+        tmp_vuln.path().join("Cargo.toml"),
+        "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsoroban-sdk = \"22\"\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp_vuln.path().join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"soroban-sdk\"\nversion = \"22.0.5\"\n",
+    )
+    .unwrap();
+
+    let findings_vuln = scanner::scan(tmp_vuln.path()).unwrap();
+    assert_eq!(findings_vuln.len(), 1);
+    assert!(matches!(
+        findings_vuln[0].issue,
+        VersionIssue::KnownVulnerable { .. }
+    ));
+    assert_eq!(findings_vuln[0].resolved_version.as_deref(), Some("22.0.5"));
+}
+
+#[test]
+fn cli_sarif_fail_on_exclude_matrix_and_cves() {
+    use std::process::Command;
+
+    let bin = env!("CARGO_BIN_EXE_driftwatch");
+
+    // 1. SARIF output on vulnerable-workspace
+    let sarif_out = Command::new(bin)
+        .args([
+            "scan",
+            fixtures().join("vulnerable-workspace").to_str().unwrap(),
+            "--format",
+            "sarif",
+            "--no-exit-code",
+        ])
+        .output()
+        .expect("run driftwatch sarif");
+    assert!(sarif_out.status.success());
+    let sarif_json: serde_json::Value =
+        serde_json::from_slice(&sarif_out.stdout).expect("valid SARIF JSON");
+    assert_eq!(sarif_json["version"], "2.1.0");
+    let results = sarif_json["runs"][0]["results"].as_array().unwrap();
+    assert!(results.iter().any(|r| r["ruleId"] == "CVE-2026-32322"));
+
+    // 2. --fail-on cve vs default --fail-on any on workspace-ref (SecurityOnly)
+    let ws_ref = fixtures().join("workspace-ref");
+    let default_status = Command::new(bin)
+        .args(["scan", ws_ref.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(default_status.status.code(), Some(2));
+
+    let fail_on_cve = Command::new(bin)
+        .args(["scan", ws_ref.to_str().unwrap(), "--fail-on", "cve"])
+        .output()
+        .unwrap();
+    assert_eq!(fail_on_cve.status.code(), Some(0));
+
+    // 3. --exclude contracts skips contracts/swap (EOL)
+    let excluded_out = Command::new(bin)
+        .args([
+            "scan",
+            fixtures().join("vulnerable-workspace").to_str().unwrap(),
+            "--exclude",
+            "contracts",
+            "--json",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    assert!(excluded_out.status.success());
+    let json_findings: serde_json::Value = serde_json::from_slice(&excluded_out.stdout).unwrap();
+    assert_eq!(json_findings.as_array().unwrap().len(), 1);
+
+    // 4. matrix and cves subcommands exit 0
+    assert!(Command::new(bin).arg("matrix").status().unwrap().success());
+    assert!(Command::new(bin).arg("cves").status().unwrap().success());
 }

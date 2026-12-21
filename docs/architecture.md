@@ -13,16 +13,21 @@ src/
 │                            severity, advisory URL
 │
 ├── scanner/
-│   ├── finder.rs            WalkDir-based Cargo.toml discovery (skips
-│   │                        target/, .git/, node_modules/, vendor/)
+│   ├── finder.rs            WalkDir-based Cargo.toml & Cargo.lock discovery
+│   │                        (skips target/, .git/, node_modules/, vendor/,
+│   │                        plus user-supplied --exclude directories)
+│   ├── lockfile.rs          Cargo.lock parser & nearest-ancestor version
+│   │                        resolver for broad Cargo.toml requirements
 │   ├── toml_parser.rs       toml_edit parser: extracts tracked deps from
-│   │                        all dependency sections including workspace
-│   └── mod.rs               Orchestrator: finder → parser → db lookup →
-│                            Finding list sorted by severity
+│   │                        all dependency sections including workspace,
+│   │                        target.<cfg>, and renamed packages
+│   └── mod.rs               Orchestrator: finder → parser → lockfile → db
+│                            lookup → Finding list sorted by severity
 │
 ├── reporter/
-│   └── mod.rs               Coloured terminal output + JSON serialisation
-│                            + exit code calculation
+│   ├── sarif.rs             SARIF 2.1.0 serialiser for GitHub Code Scanning
+│   └── mod.rs               Coloured terminal output + JSON/SARIF output
+│                            + policy-based exit code calculation
 │
 └── fixer/
     └── mod.rs               Format-preserving in-place TOML version patcher
@@ -35,27 +40,31 @@ src/
 driftwatch scan PATH
         │
         ▼
-finder::find_manifests(PATH)
+finder::find_manifests_with_excludes(PATH, excludes)
   └── walks directory, collects all Cargo.toml paths
+        │
+        ▼
+lockfile::LockfileIndex::from_root(PATH, excludes)
+  └── indexes nearest-ancestor Cargo.lock versions
         │
         ▼
 toml_parser::parse_manifest(path) × N
   └── toml_edit parses file → extracts tracked dep names + versions
         │
         ▼
-db::versions::status_for_version(crate, version)
-  └── strips ^ = ~ prefix → parses semver → matches major →
+db::versions::status_for_version(crate, effective_version)
+  └── parses Cargo SemVer requirement → matches major →
       returns (SdkMajorVersion, VersionIssue)
         │
         ▼
-db::cves::cves_for(crate, version)
+db::cves::cves_for(crate, effective_version)
   └── checks all CveEntry ranges → returns matching CVEs
         │
         ▼
-scanner::Finding { manifest_path, crate, version, issue, cves, recommended }
+scanner::Finding { manifest_path, crate, dep_key, section, version, resolved, issue, cves, recommended }
         │
-        ├─→ reporter::print_report()   terminal or JSON
-        └─→ fixer::apply_fixes()       toml_edit in-place write (fix subcommand)
+        ├─→ reporter::print_report_with_format()   text, JSON, or SARIF 2.1.0
+        └─→ fixer::apply_fixes_detailed()          toml_edit in-place write (fix subcommand)
 ```
 
 ## Key design decisions

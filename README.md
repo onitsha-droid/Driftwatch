@@ -50,7 +50,17 @@ driftwatch scan [PATH]
 ```
 
 Scans all `Cargo.toml` files under `PATH` (default: current directory),
-skipping `target/`, `.git/`, `node_modules/`, and `vendor/`.
+skipping `target/`, `.git/`, `node_modules/`, and `vendor/`. When a `Cargo.lock`
+is present, Driftwatch resolves broad requirements (such as `"22"` or `"^22.0"`)
+against the exact locked version to avoid false positives. It also inspects
+`[workspace.dependencies]`, `[target.<cfg>.dependencies]`, and renamed packages
+(`package = "soroban-sdk"`).
+
+Useful flags:
+- `--format text|json|sarif` (`--json` is a shorthand for `--format json`)
+- `--fail-on any|eol|cve` — control which severity causes a non-zero exit code
+- `--exclude <DIR>` — skip additional directories (repeatable)
+- `--no-lockfile` — evaluate raw `Cargo.toml` requirements without `Cargo.lock`
 
 **Output example:**
 
@@ -163,17 +173,21 @@ Each finding in JSON:
 
 ---
 
-## CI integration
+### SARIF 2.1.0 output & CI integration
 
-GitHub Actions example:
+GitHub Actions example with GitHub Code Scanning (`upload-sarif`):
 
 ```yaml
 - name: Check Stellar SDK drift
   run: |
     cargo install driftwatch --quiet
-    driftwatch scan --json > drift-report.json
-    cat drift-report.json
-    driftwatch scan   # exits 1 on CVE, 2 on EOL
+    driftwatch scan --format sarif --no-exit-code > driftwatch.sarif
+    driftwatch scan --fail-on cve   # exits 1 on CVE, 0 on EOL/security-only
+
+- name: Upload SARIF to GitHub Code Scanning
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: driftwatch.sarif
 ```
 
 ---
