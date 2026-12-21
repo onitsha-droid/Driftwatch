@@ -2,9 +2,11 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use colored::Colorize;
 
+use driftwatch::reporter::{FailOn, OutputFormat};
+use driftwatch::scanner::ScanOptions;
 use driftwatch::{db, fixer, reporter, scanner};
 
 // ── CLI definition ────────────────────────────────────────────────────────────
@@ -28,20 +30,70 @@ struct Cli {
     command: Commands,
 }
 
+#[derive(Copy, Clone, ValueEnum)]
+enum FormatArg {
+    Text,
+    Json,
+    Sarif,
+}
+
+impl From<FormatArg> for OutputFormat {
+    fn from(value: FormatArg) -> Self {
+        match value {
+            FormatArg::Text => Self::Text,
+            FormatArg::Json => Self::Json,
+            FormatArg::Sarif => Self::Sarif,
+        }
+    }
+}
+
+#[derive(Copy, Clone, ValueEnum)]
+enum FailOnArg {
+    Any,
+    Eol,
+    Cve,
+}
+
+impl From<FailOnArg> for FailOn {
+    fn from(value: FailOnArg) -> Self {
+        match value {
+            FailOnArg::Any => Self::Any,
+            FailOnArg::Eol => Self::Eol,
+            FailOnArg::Cve => Self::Cve,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
     /// Scan a workspace for SDK drift and known vulnerabilities.
     ///
     /// Exits with code 0 if clean, 1 if CVEs found, 2 if EOL/security-only found.
-    /// Use --json for machine-readable output suitable for CI scripts.
+    /// Use --format json or --format sarif for CI integration.
     Scan {
         /// Path to scan (defaults to current directory).
         #[arg(default_value = ".")]
         path: PathBuf,
 
-        /// Output findings as JSON instead of coloured terminal output.
+        /// Output format: text, json, or sarif.
+        #[arg(long, value_enum, default_value_t = FormatArg::Text)]
+        format: FormatArg,
+
+        /// Output findings as JSON (shorthand for --format json).
         #[arg(long, short)]
         json: bool,
+
+        /// Minimum severity that causes a non-zero exit code.
+        #[arg(long, value_enum, default_value_t = FailOnArg::Any)]
+        fail_on: FailOnArg,
+
+        /// Directory names to exclude from scanning (repeatable).
+        #[arg(long)]
+        exclude: Vec<String>,
+
+        /// Ignore Cargo.lock and evaluate raw Cargo.toml version requirements.
+        #[arg(long)]
+        no_lockfile: bool,
 
         /// Exit 0 even if issues are found (useful when scan is informational only).
         #[arg(long)]
@@ -78,10 +130,29 @@ fn main() -> Result<()> {
     match cli.command {
         Commands::Scan {
             path,
+            format,
             json,
+            fail_on,
+            exclude,
+            no_lockfile,
             no_exit_code,
         } => {
-            cmd_scan(&path, json, no_exit_code)?;
+            let effective_format = if json {
+                OutputFormat::Json
+            } else {
+                format.into()
+            };
+            let options = ScanOptions {
+                exclude,
+                ignore_lockfile: no_lockfile,
+            };
+            cmd_scan(
+                &path,
+                effective_format,
+                fail_on.into(),
+                &options,
+                no_exit_code,
+            )?;
         }
         Commands::Fix { path, dry_run } => {
             cmd_fix(&path, dry_run)?;
@@ -99,16 +170,22 @@ fn main() -> Result<()> {
 
 // ── Command implementations ───────────────────────────────────────────────────
 
-fn cmd_scan(path: &Path, json: bool, no_exit_code: bool) -> Result<()> {
-    if !json {
+fn cmd_scan(
+    path: &Path,
+    format: OutputFormat,
+    fail_on: FailOn,
+    options: &ScanOptions,
+    no_exit_code: bool,
+) -> Result<()> {
+    if format == OutputFormat::Text {
         println!("{}", format!("Scanning {}…", path.display()).dimmed());
     }
 
-    let findings = scanner::scan(path)?;
-    reporter::print_report(&findings, json);
+    let findings = scanner::scan_with_options(path, options)?;
+    reporter::print_report_with_format(&findings, format);
 
     if !no_exit_code {
-        let code = reporter::exit_code(&findings);
+        let code = reporter::exit_code_for_policy(&findings, fail_on);
         if code != 0 {
             process::exit(code);
         }
@@ -192,9 +269,9 @@ fn cmd_matrix() {
 
     for entry in SDK_MATRIX {
         let status_colored = match entry.status {
-            SupportStatus::Current => "current".green().bold(),
-            SupportStatus::SecurityOnly => "sec-only".yellow().bold(),
-            SupportStatus::EndOfLife => "eol".red().bold(),
+            SupportStatus::Current => format!("{:10}", "current").green().bold(),
+            SupportStatus::SecurityOnly => format!("{:10}", "sec-only").yellow().bold(),
+            SupportStatus::EndOfLife => format!("{:10}", "eol").red().bold(),
         };
 
         let cli = entry
@@ -205,7 +282,7 @@ fn cmd_matrix() {
         let min_safe = entry.min_safe_patch.unwrap_or("—");
 
         println!(
-            "  {:20} {:6} {:20} proto-{:<8} {:8}  {}",
+            "  {:20} {:6} {} proto-{:<8} {:8}  {}",
             entry.crate_name,
             format!("v{}", entry.major),
             status_colored,
