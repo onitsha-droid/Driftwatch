@@ -379,6 +379,13 @@ fn cmd_fix(path: &Path, dry_run: bool, hygiene: bool, all: bool) -> Result<()> {
                         .dimmed()
                     );
                 }
+                for crate_name in &summary.lockfile_crates_to_update {
+                    println!(
+                        "  {} Run `{}` to refresh Cargo.lock.",
+                        "→".cyan(),
+                        format!("cargo update -p {crate_name}").cyan().bold()
+                    );
+                }
             }
         }
     }

@@ -36,6 +36,8 @@ pub struct FixSummary {
     pub files_modified: usize,
     pub deps_fixed: usize,
     pub deps_skipped_major: usize,
+    /// Crates whose finding was resolved via `Cargo.lock` (so `cargo update -p <crate>` is needed).
+    pub lockfile_crates_to_update: Vec<String>,
 }
 
 /// Summary of `[profile.release]` hygiene fixes applied or planned.
@@ -73,6 +75,7 @@ pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSu
     }
 
     let mut summary = FixSummary::default();
+    let mut lockfile_crates: BTreeSet<String> = BTreeSet::new();
 
     for (path, file_findings) in &by_file {
         match fix_manifest(path, file_findings, dry_run) {
@@ -82,6 +85,7 @@ pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSu
                 }
                 summary.deps_fixed += file_summary.deps_fixed;
                 summary.deps_skipped_major += file_summary.deps_skipped_major;
+                lockfile_crates.extend(file_summary.lockfile_crates);
             }
             Err(e) => {
                 eprintln!("⚠  Could not fix {}: {}", path.display(), e);
@@ -89,12 +93,14 @@ pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSu
         }
     }
 
+    summary.lockfile_crates_to_update = lockfile_crates.into_iter().collect();
     Ok(summary)
 }
 
 struct FileFixOutcome {
     deps_fixed: usize,
     deps_skipped_major: usize,
+    lockfile_crates: Vec<String>,
 }
 
 fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<FileFixOutcome> {
@@ -108,6 +114,7 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<Fil
     let mut outcome = FileFixOutcome {
         deps_fixed: 0,
         deps_skipped_major: 0,
+        lockfile_crates: Vec::new(),
     };
 
     for finding in findings {
@@ -149,6 +156,9 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<Fil
 
         if changed {
             outcome.deps_fixed += 1;
+            if finding.resolved_version.is_some() {
+                outcome.lockfile_crates.push(finding.crate_name.clone());
+            }
             if dry_run {
                 println!(
                     "  {} {}  {} {} → {}",
@@ -497,6 +507,7 @@ soroban-sdk = { version = "22.0.5", features = ["testutils"] }
                 files_modified: 0,
                 deps_fixed: 0,
                 deps_skipped_major: 1,
+                lockfile_crates_to_update: vec![],
             }
         );
 
@@ -630,5 +641,19 @@ overflow-checks = false
         assert!(updated.contains("opt-level = \"z\""));
         assert!(updated.contains("lto = true"));
         assert!(updated.contains("panic = \"abort\""));
+    }
+
+    #[test]
+    fn test_fix_records_lockfile_crates_to_update() {
+        let dir = TempDir::new().unwrap();
+        let cargo = dir.path().join("Cargo.toml");
+        fs::write(&cargo, "[dependencies]\nsoroban-sdk = \"22\"\n").unwrap();
+
+        let mut finding = make_finding(&cargo, "22", "22.0.11");
+        finding.resolved_version = Some("22.0.5".into());
+
+        let summary = apply_fixes_detailed(&[finding], false).unwrap();
+        assert_eq!(summary.deps_fixed, 1);
+        assert_eq!(summary.lockfile_crates_to_update, vec!["soroban-sdk"]);
     }
 }
