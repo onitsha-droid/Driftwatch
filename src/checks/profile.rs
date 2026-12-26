@@ -170,7 +170,7 @@ fn has_non_dev_testutils(doc: &DocumentMut) -> bool {
     if doc
         .get("dependencies")
         .and_then(|d| d.as_table_like())
-        .map(&check_table)
+        .map(check_table)
         .unwrap_or(false)
     {
         return true;
@@ -180,7 +180,7 @@ fn has_non_dev_testutils(doc: &DocumentMut) -> bool {
         .get("workspace")
         .and_then(|w| w.get("dependencies"))
         .and_then(|d| d.as_table_like())
-        .map(&check_table)
+        .map(check_table)
         .unwrap_or(false)
     {
         return true;
