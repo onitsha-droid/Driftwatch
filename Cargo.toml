@@ -1,8 +1,8 @@
 [package]
 name = "driftwatch"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "SDK drift scanner and auto-upgrader for Stellar/Soroban projects"
+description = "Stellar/Soroban SDK drift scanner, toolchain alignment doctor, and release hygiene fixer"
 license = "Apache-2.0"
 repository = "https://github.com/onitsha-droid/Driftwatch"
 keywords = ["stellar", "soroban", "tooling", "security", "cli"]

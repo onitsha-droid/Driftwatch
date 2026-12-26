@@ -341,3 +341,279 @@ fn cli_sarif_fail_on_exclude_matrix_and_cves() {
     assert!(Command::new(bin).arg("matrix").status().unwrap().success());
     assert!(Command::new(bin).arg("cves").status().unwrap().success());
 }
+
+#[test]
+fn doctor_end_to_end_hygiene_fix_and_db_overlay() {
+    use std::fs;
+    use std::process::Command;
+    use tempfile::TempDir;
+
+    let bin = env!("CARGO_BIN_EXE_driftwatch");
+    let tmp = TempDir::new().unwrap();
+
+    // Build a realistic full-stack Stellar repo with multiple issues
+    fs::create_dir_all(tmp.path().join("contracts/vault")).unwrap();
+    fs::create_dir_all(tmp.path().join(".github/workflows")).unwrap();
+    fs::create_dir_all(tmp.path().join("web")).unwrap();
+
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        r#"# Root workspace
+[workspace]
+resolver = "2"
+members = ["contracts/vault"]
+
+[workspace.dependencies]
+soroban-sdk = { version = "30.0.0", features = ["testutils"] }
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        tmp.path().join("contracts/vault/Cargo.toml"),
+        r#"[package]
+name = "vault"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+soroban-spec = "22.0.0"
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        tmp.path().join(".github/workflows/ci.yml"),
+        "steps:\n  - run: cargo install --locked stellar-cli --version 22.0.1\n",
+    )
+    .unwrap();
+
+    fs::write(
+        tmp.path().join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.85.0\"\ntargets = [\"wasm32-unknown-unknown\"]\n",
+    )
+    .unwrap();
+
+    fs::write(
+        tmp.path().join("web/package.json"),
+        r#"{"name":"web","dependencies":{"soroban-client":"^1.0.0","@stellar/stellar-sdk":"^11.0.0"}}"#,
+    )
+    .unwrap();
+
+    // 1. Run `driftwatch doctor --json --no-cli-check --no-exit-code`
+    let doctor_json_out = Command::new(bin)
+        .args([
+            "doctor",
+            tmp.path().to_str().unwrap(),
+            "--json",
+            "--no-cli-check",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    assert!(doctor_json_out.status.success());
+    let doctor_val: serde_json::Value =
+        serde_json::from_slice(&doctor_json_out.stdout).unwrap();
+    let diags = doctor_val["diagnostics"].as_array().unwrap();
+    let rule_ids: Vec<&str> = diags
+        .iter()
+        .filter_map(|d| d["rule_id"].as_str())
+        .collect();
+    for expected in [
+        "SOROBAN-001",
+        "SOROBAN-002",
+        "SOROBAN-003",
+        "SOROBAN-004",
+        "SOROBAN-006",
+        "SOROBAN-007",
+        "SOROBAN-008",
+        "SOROBAN-009",
+    ] {
+        assert!(
+            rule_ids.contains(&expected),
+            "expected {expected} in doctor diagnostics; got {rule_ids:?}"
+        );
+    }
+
+    // 2. Run `driftwatch doctor --format sarif --no-cli-check --no-exit-code`
+    let doctor_sarif_out = Command::new(bin)
+        .args([
+            "doctor",
+            tmp.path().to_str().unwrap(),
+            "--format",
+            "sarif",
+            "--no-cli-check",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    assert!(doctor_sarif_out.status.success());
+    let sarif_val: serde_json::Value =
+        serde_json::from_slice(&doctor_sarif_out.stdout).unwrap();
+    assert_eq!(sarif_val["version"], "2.1.0");
+    assert!(sarif_val["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["ruleId"] == "SOROBAN-001"));
+
+    // 3. Run `driftwatch fix --hygiene` and verify SOROBAN-001 & SOROBAN-002 are resolved
+    let fix_out = Command::new(bin)
+        .args(["fix", tmp.path().to_str().unwrap(), "--hygiene"])
+        .output()
+        .unwrap();
+    assert!(fix_out.status.success());
+
+    let root_toml = fs::read_to_string(tmp.path().join("Cargo.toml")).unwrap();
+    assert!(root_toml.contains("# Root workspace"));
+    assert!(root_toml.contains("overflow-checks = true"));
+    assert!(root_toml.contains("opt-level = \"z\""));
+
+    let doctor_after_fix = Command::new(bin)
+        .args([
+            "doctor",
+            tmp.path().to_str().unwrap(),
+            "--json",
+            "--no-cli-check",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    let after_val: serde_json::Value =
+        serde_json::from_slice(&doctor_after_fix.stdout).unwrap();
+    let after_ids: Vec<&str> = after_val["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["rule_id"].as_str())
+        .collect();
+    assert!(!after_ids.contains(&"SOROBAN-001"));
+    assert!(!after_ids.contains(&"SOROBAN-002"));
+
+    // 4. Export built-in DB, add custom CVE for soroban-sdk 30.0.0, and scan with --db
+    let export_out = Command::new(bin).args(["db", "export"]).output().unwrap();
+    assert!(export_out.status.success());
+    let mut db_val: serde_json::Value = serde_json::from_slice(&export_out.stdout).unwrap();
+    db_val["cves"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "CVE-2026-99999",
+        "crate_name": "soroban-sdk",
+        "affected_ranges": [{"range": ">=30.0.0, <30.0.2", "fixed_in": "30.0.2"}],
+        "fixed_in": "30.0.2",
+        "severity": "HIGH",
+        "description": "Custom CI overlay test advisory",
+        "advisory_url": "https://example.com/advisory"
+    }));
+    let db_file = tmp.path().join("custom-db.json");
+    fs::write(&db_file, serde_json::to_string_pretty(&db_val).unwrap()).unwrap();
+
+    let scan_db_out = Command::new(bin)
+        .args([
+            "scan",
+            tmp.path().to_str().unwrap(),
+            "--db",
+            db_file.to_str().unwrap(),
+            "--json",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    assert!(scan_db_out.status.success());
+    let scan_db_val: serde_json::Value =
+        serde_json::from_slice(&scan_db_out.stdout).unwrap();
+    assert!(scan_db_val
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["cves"][0]["id"] == "CVE-2026-99999"));
+}
+
+#[test]
+fn doctor_detects_lockfile_duplicate_sdk_culprit_and_oz_drift() {
+    use std::fs;
+    use std::process::Command;
+    use tempfile::TempDir;
+
+    let bin = env!("CARGO_BIN_EXE_driftwatch");
+    let tmp = TempDir::new().unwrap();
+
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        r#"[package]
+name = "vault"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = "30.0.0"
+stellar-tokens = "0.6.0"
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        tmp.path().join("Cargo.lock"),
+        r#"
+version = 4
+
+[[package]]
+name = "vault"
+version = "0.1.0"
+dependencies = ["soroban-sdk 30.0.0", "stellar-tokens"]
+
+[[package]]
+name = "stellar-tokens"
+version = "0.6.0"
+dependencies = ["soroban-sdk 25.3.0"]
+
+[[package]]
+name = "soroban-sdk"
+version = "30.0.0"
+
+[[package]]
+name = "soroban-sdk"
+version = "25.3.0"
+"#,
+    )
+    .unwrap();
+
+    let out = Command::new(bin)
+        .args([
+            "doctor",
+            tmp.path().to_str().unwrap(),
+            "--json",
+            "--no-cli-check",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let diags = val["diagnostics"].as_array().unwrap();
+    let dup = diags
+        .iter()
+        .find(|d| d["rule_id"] == "SOROBAN-004")
+        .expect("expected SOROBAN-004 duplicate Cargo.lock diagnostic");
+    assert!(dup["message"]
+        .as_str()
+        .unwrap()
+        .contains("stellar-tokens 0.6.0"));
+    assert!(diags.iter().any(|d| d["rule_id"] == "SOROBAN-010"));
+}

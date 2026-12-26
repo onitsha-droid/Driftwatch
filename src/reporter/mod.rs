@@ -6,6 +6,7 @@ pub mod sarif;
 use colored::Colorize;
 use serde::Serialize;
 
+use crate::checks::{CheckDiagnostic, CheckSeverity, DoctorReport};
 use crate::db::versions::VersionIssue;
 use crate::scanner::Finding;
 
@@ -158,6 +159,96 @@ pub fn print_report_with_format(findings: &[Finding], format: OutputFormat) {
     println!();
 }
 
+/// Render a unified `driftwatch doctor` report in text, JSON, or SARIF 2.1.0 format.
+pub fn print_doctor_report(report: &DoctorReport, format: OutputFormat) {
+    match format {
+        OutputFormat::Json => {
+            println!("{}", doctor_to_json_string(report));
+            return;
+        }
+        OutputFormat::Sarif => {
+            println!("{}", sarif::doctor_to_sarif_json(report));
+            return;
+        }
+        OutputFormat::Text => {}
+    }
+
+    println!();
+    println!("{}", "Driftwatch Doctor — Stellar Workspace Health".bold());
+    println!("{}", "─".repeat(60));
+
+    if report.is_clean() {
+        println!(
+            "{}",
+            "✓ All checks passed. SDKs, toolchain, workspace alignment, and release hygiene look healthy."
+                .green()
+                .bold()
+        );
+        println!();
+        return;
+    }
+
+    if !report.sdk_findings.is_empty() {
+        print_report_with_format(&report.sdk_findings, OutputFormat::Text);
+    }
+
+    if !report.diagnostics.is_empty() {
+        println!(
+            "{}",
+            "🩺  Stellar Alignment & Security Hygiene Diagnostics"
+                .cyan()
+                .bold()
+        );
+        println!("{}", "─".repeat(60));
+        for d in &report.diagnostics {
+            let sev = match d.severity {
+                CheckSeverity::Error => format!("[{}]", d.severity.label()).red().bold(),
+                CheckSeverity::Warning => format!("[{}]", d.severity.label()).yellow().bold(),
+                CheckSeverity::Note => format!("[{}]", d.severity.label()).dimmed(),
+            };
+            println!();
+            println!(
+                "  {} {}  {}  ({})",
+                sev,
+                d.rule_id.bold(),
+                d.title.bold(),
+                d.category.label().dimmed()
+            );
+            println!("    file: {}", d.path.display().to_string().dimmed());
+            println!("    {}", d.message);
+            println!("    fix:  {}", d.remediation.green());
+        }
+        println!();
+    }
+
+    let err_count = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == CheckSeverity::Error)
+        .count();
+    let warn_count = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == CheckSeverity::Warning)
+        .count();
+
+    println!(
+        "  Doctor summary: {} SDK finding(s), {} diagnostic error(s), {} warning(s)",
+        report.sdk_findings.len().to_string().bold(),
+        err_count.to_string().red().bold(),
+        warn_count.to_string().yellow()
+    );
+
+    if report.diagnostics.iter().any(|d| d.fixable) {
+        println!(
+            "  {}  Run {} to auto-fix `[profile.release]` hygiene issues.",
+            "→".cyan(),
+            "driftwatch fix --hygiene".cyan().bold()
+        );
+    }
+    println!();
+}
+
 fn print_finding(f: &Finding) {
     let path = f.manifest_path.to_string_lossy();
     let effective_version = f.resolved_version.as_deref().unwrap_or(&f.current_version);
@@ -178,7 +269,8 @@ fn print_finding(f: &Finding) {
     }
 
     match &f.issue {
-        VersionIssue::KnownVulnerable { min_safe } => {
+        VersionIssue::KnownVulnerable { .. } => {
+            let min_safe = f.min_safe_version().unwrap_or("latest");
             println!(
                 "    issue:   {} (upgrade to {} or later)",
                 "KNOWN VULNERABILITY".red().bold(),
@@ -212,6 +304,20 @@ fn print_finding(f: &Finding) {
             "            Fixed in {} {}",
             cve.fixed_in_for(effective_version).green(),
             "(available on crates.io)".dimmed()
+        );
+    }
+    for cve in &f.custom_cves {
+        println!(
+            "    {}  {} [{}]",
+            cve.id.red().bold(),
+            cve.description,
+            cve.severity.label().yellow()
+        );
+        println!("            {}", cve.advisory_url.dimmed());
+        println!(
+            "            Fixed in {} {}",
+            cve.fixed_in_for(effective_version).green(),
+            "(from external DB)".dimmed()
         );
     }
 
@@ -253,7 +359,26 @@ pub fn print_json(findings: &[Finding]) {
 }
 
 fn to_json_string(findings: &[Finding]) -> String {
-    let json_findings: Vec<JsonFinding> = findings
+    let json_findings = build_json_findings(findings);
+    serde_json::to_string_pretty(&json_findings).unwrap()
+}
+
+#[derive(Serialize)]
+struct JsonDoctorReport<'a> {
+    sdk_findings: Vec<JsonFinding<'a>>,
+    diagnostics: &'a [CheckDiagnostic],
+}
+
+fn doctor_to_json_string(report: &DoctorReport) -> String {
+    let payload = JsonDoctorReport {
+        sdk_findings: build_json_findings(&report.sdk_findings),
+        diagnostics: &report.diagnostics,
+    };
+    serde_json::to_string_pretty(&payload).unwrap()
+}
+
+fn build_json_findings<'a>(findings: &'a [Finding]) -> Vec<JsonFinding<'a>> {
+    findings
         .iter()
         .map(|f| {
             let effective = f.resolved_version.as_deref().unwrap_or(&f.current_version);
@@ -280,12 +405,17 @@ fn to_json_string(findings: &[Finding]) -> String {
                         fixed_in: c.fixed_in_for(effective),
                         advisory_url: c.advisory_url,
                     })
+                    .chain(f.custom_cves.iter().map(|c| JsonCve {
+                        id: &c.id,
+                        severity: c.severity.label(),
+                        description: &c.description,
+                        fixed_in: c.fixed_in_for(effective),
+                        advisory_url: &c.advisory_url,
+                    }))
                     .collect(),
             }
         })
-        .collect();
-
-    serde_json::to_string_pretty(&json_findings).unwrap()
+        .collect()
 }
 
 // ── Exit code helper ──────────────────────────────────────────────────────────
@@ -314,6 +444,45 @@ pub fn exit_code_for_policy(findings: &[Finding], fail_on: FailOn) -> i32 {
         FailOn::Any if has_eol || has_sec => 2,
         FailOn::Eol if has_eol => 2,
         FailOn::Cve | FailOn::Any | FailOn::Eol => 0,
+    }
+}
+
+/// Return a process exit code for `driftwatch doctor` according to `FailOn`.
+pub fn doctor_exit_code(report: &DoctorReport, fail_on: FailOn) -> i32 {
+    let has_cve = report.sdk_findings.iter().any(|f| f.is_critical());
+    if has_cve {
+        return 1;
+    }
+
+    let has_diag_error = report
+        .diagnostics
+        .iter()
+        .any(|d| d.severity == CheckSeverity::Error);
+
+    match fail_on {
+        FailOn::Cve => 0,
+        FailOn::Eol => {
+            if has_diag_error {
+                1
+            } else if report
+                .sdk_findings
+                .iter()
+                .any(|f| matches!(f.issue, VersionIssue::EndOfLife))
+            {
+                2
+            } else {
+                0
+            }
+        }
+        FailOn::Any => {
+            if has_diag_error {
+                1
+            } else if !report.sdk_findings.is_empty() || !report.diagnostics.is_empty() {
+                2
+            } else {
+                0
+            }
+        }
     }
 }
 
@@ -347,6 +516,8 @@ mod tests {
             resolved_version: None,
             issue,
             cves: vec![],
+            custom_cves: vec![],
+            custom_min_safe: None,
             recommended_version: None,
         }
     }

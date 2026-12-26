@@ -10,8 +10,11 @@
 //! - NVD: https://nvd.nist.gov/vuln/search?query=soroban
 //! - Certora blog: https://www.certora.com/blog/cve-2026-32322-soroban-sdk-bug
 
+use serde::{Deserialize, Serialize};
+
 /// Severity following CVSS v3.1 qualitative scale.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
 pub enum Severity {
     Low,
     Medium,

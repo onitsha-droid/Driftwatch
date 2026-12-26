@@ -22,9 +22,11 @@
 //! | 21.x and below | —        | —        | ❌ EOL      |
 
 use semver::Version;
+use serde::{Deserialize, Serialize};
 
 /// Support status of a crate version.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum SupportStatus {
     /// Latest major — receives bug fixes and new features.
     Current,
@@ -83,6 +85,42 @@ pub const SDK_MATRIX: &[SdkMajorVersion] = &[
     },
     SdkMajorVersion {
         crate_name: "soroban-sdk",
+        major: 29,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 29,
+        paired_cli_major: Some(29),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-sdk",
+        major: 28,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 28,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-sdk",
+        major: 27,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 27,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-sdk",
+        major: 26,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 26,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-sdk",
         major: 25,
         // CVE-2026-32322 is fixed in 25.3.0+
         min_safe_patch: Some("25.3.0"),
@@ -136,14 +174,362 @@ pub const SDK_MATRIX: &[SdkMajorVersion] = &[
     // ── soroban-spec ─────────────────────────────────────────────────────────
     SdkMajorVersion {
         crate_name: "soroban-spec",
-        major: 22,
+        major: 30,
         min_safe_patch: None,
         status: SupportStatus::Current,
+        protocol: 30,
+        paired_cli_major: Some(30),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 29,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 29,
+        paired_cli_major: Some(29),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 28,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 28,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 27,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 27,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 26,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 26,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 25,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 25,
+        paired_cli_major: Some(25),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 23,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 23,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 22,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
         protocol: 22,
+        paired_cli_major: Some(22),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 21,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 21,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-spec",
+        major: 20,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 20,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    // ── soroban-token-sdk ────────────────────────────────────────────────────
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 30,
+        min_safe_patch: None,
+        status: SupportStatus::Current,
+        protocol: 30,
+        paired_cli_major: Some(30),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 29,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 29,
+        paired_cli_major: Some(29),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 28,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 28,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 27,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 27,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 26,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 26,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 25,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 25,
+        paired_cli_major: Some(25),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 23,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 23,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 22,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 22,
+        paired_cli_major: Some(22),
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 21,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 21,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "soroban-token-sdk",
+        major: 20,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 20,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    // ── stellar-xdr ──────────────────────────────────────────────────────────
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 30,
+        min_safe_patch: None,
+        status: SupportStatus::Current,
+        protocol: 30,
+        paired_cli_major: Some(30),
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 29,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 29,
+        paired_cli_major: Some(29),
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 28,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 28,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 27,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 27,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 26,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 26,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 25,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 25,
+        paired_cli_major: Some(25),
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 23,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 23,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 22,
+        min_safe_patch: None,
+        status: SupportStatus::SecurityOnly,
+        protocol: 22,
+        paired_cli_major: Some(22),
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 21,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 21,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-xdr",
+        major: 20,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 20,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-stellar-xdr/releases",
+    },
+    // ── Legacy / superseded Rust crates ──────────────────────────────────────
+    SdkMajorVersion {
+        crate_name: "soroban-client",
+        major: 0,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 20,
+        paired_cli_major: None,
+        release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
+    },
+    SdkMajorVersion {
+        crate_name: "stellar-sdk",
+        major: 0,
+        min_safe_patch: None,
+        status: SupportStatus::EndOfLife,
+        protocol: 20,
         paired_cli_major: None,
         release_url: "https://github.com/stellar/rs-soroban-sdk/releases",
     },
 ];
+
+/// Describes one major version of the `@stellar/stellar-sdk` JS/TS package.
+#[derive(Debug, Clone)]
+pub struct JsSdkMajorVersion {
+    pub package_name: &'static str,
+    pub major: u64,
+    pub status: SupportStatus,
+    pub protocol: u32,
+    pub release_url: &'static str,
+}
+
+/// Version matrix for `@stellar/stellar-sdk` (npm).
+pub const JS_SDK_MATRIX: &[JsSdkMajorVersion] = &[
+    JsSdkMajorVersion {
+        package_name: "@stellar/stellar-sdk",
+        major: 14,
+        status: SupportStatus::Current,
+        protocol: 30,
+        release_url: "https://github.com/stellar/js-stellar-sdk/releases",
+    },
+    JsSdkMajorVersion {
+        package_name: "@stellar/stellar-sdk",
+        major: 13,
+        status: SupportStatus::Current,
+        protocol: 25,
+        release_url: "https://github.com/stellar/js-stellar-sdk/releases",
+    },
+    JsSdkMajorVersion {
+        package_name: "@stellar/stellar-sdk",
+        major: 12,
+        status: SupportStatus::SecurityOnly,
+        protocol: 22,
+        release_url: "https://github.com/stellar/js-stellar-sdk/releases",
+    },
+    JsSdkMajorVersion {
+        package_name: "@stellar/stellar-sdk",
+        major: 11,
+        status: SupportStatus::EndOfLife,
+        protocol: 21,
+        release_url: "https://github.com/stellar/js-stellar-sdk/releases",
+    },
+];
+
+/// OpenZeppelin Stellar Contracts crates (`v0.8` current minor).
+pub const OZ_STELLAR_CRATES: &[&str] = &[
+    "stellar-tokens",
+    "stellar-access",
+    "stellar-contract-utils",
+    "stellar-macros",
+];
+
+/// Current OpenZeppelin Stellar Contracts `0.<minor>` release line.
+pub const OZ_CURRENT_MINOR: u64 = 8;
+
+/// Return the Stellar protocol upgrade codename when known.
+pub fn protocol_codename(protocol: u32) -> Option<&'static str> {
+    match protocol {
+        30 => Some("Bell"),
+        28 => Some("Adapter"),
+        27 => Some("Zipper"),
+        26 => Some("Yardstick"),
+        25 => Some("X-Ray"),
+        22 => Some("Lyra"),
+        _ => None,
+    }
+}
 
 /// All crate names Driftwatch tracks in Cargo.toml files.
 pub const TRACKED_CRATES: &[&str] = &[
@@ -161,6 +547,36 @@ pub fn versions_for(crate_name: &str) -> Vec<&'static SdkMajorVersion> {
         .iter()
         .filter(|v| v.crate_name == crate_name)
         .collect()
+}
+
+/// Look up the paired `stellar-cli` major version for a given crate and major.
+pub fn paired_cli_major_for(crate_name: &str, major: u64) -> Option<u64> {
+    SDK_MATRIX
+        .iter()
+        .find(|v| v.crate_name == crate_name && v.major == major)
+        .and_then(|v| v.paired_cli_major)
+}
+
+/// Return the support status for a `@stellar/stellar-sdk` npm version requirement.
+pub fn js_sdk_status(version_str: &str) -> Option<(&'static JsSdkMajorVersion, VersionIssue)> {
+    let parsed = crate::db::parse_cargo_version(version_str)?;
+    let entry = match JS_SDK_MATRIX.iter().find(|v| v.major == parsed.major) {
+        Some(entry) => entry,
+        None => {
+            let lowest = JS_SDK_MATRIX.iter().min_by_key(|v| v.major)?;
+            if parsed.major < lowest.major && lowest.status == SupportStatus::EndOfLife {
+                return Some((lowest, VersionIssue::EndOfLife));
+            }
+            return None;
+        }
+    };
+
+    let issue = match entry.status {
+        SupportStatus::Current => VersionIssue::None,
+        SupportStatus::SecurityOnly => VersionIssue::SecurityOnly,
+        SupportStatus::EndOfLife => VersionIssue::EndOfLife,
+    };
+    Some((entry, issue))
 }
 
 /// Return the status for a specific version string of a tracked crate.
@@ -346,5 +762,76 @@ mod tests {
 
         let (_, v25_safe) = status_for_version("soroban-sdk", "25.3.0").unwrap();
         assert_eq!(v25_safe, VersionIssue::SecurityOnly);
+    }
+
+    #[test]
+    fn test_all_tracked_rust_crates_have_matrix_entries() {
+        for crate_name in TRACKED_CRATES {
+            assert!(
+                !versions_for(crate_name).is_empty(),
+                "tracked crate {crate_name} must have at least one matrix entry"
+            );
+        }
+        assert_eq!(
+            status_for_version("soroban-spec", "30.0.0").unwrap().1,
+            VersionIssue::None
+        );
+        assert_eq!(
+            status_for_version("soroban-token-sdk", "22.0.0").unwrap().1,
+            VersionIssue::SecurityOnly
+        );
+        assert_eq!(
+            status_for_version("stellar-xdr", "20.0.0").unwrap().1,
+            VersionIssue::EndOfLife
+        );
+        assert_eq!(
+            status_for_version("soroban-client", "0.2.0").unwrap().1,
+            VersionIssue::EndOfLife
+        );
+        assert_eq!(
+            status_for_version("stellar-sdk", "0.1.0").unwrap().1,
+            VersionIssue::EndOfLife
+        );
+    }
+
+    #[test]
+    fn test_js_sdk_matrix_and_cli_pairing() {
+        assert_eq!(paired_cli_major_for("soroban-sdk", 30), Some(30));
+        assert_eq!(paired_cli_major_for("soroban-sdk", 22), Some(22));
+        assert_eq!(paired_cli_major_for("soroban-sdk", 21), None);
+
+        let (entry_14, issue_14) = js_sdk_status("^14.0.0").unwrap();
+        assert_eq!(entry_14.major, 14);
+        assert_eq!(issue_14, VersionIssue::None);
+
+        let (_, issue_12) = js_sdk_status("~12.3.0").unwrap();
+        assert_eq!(issue_12, VersionIssue::SecurityOnly);
+
+        let (_, issue_10) = js_sdk_status("10.1.0").unwrap();
+        assert_eq!(issue_10, VersionIssue::EndOfLife);
+    }
+
+    #[test]
+    fn test_protocol_codenames_and_2026_lineage() {
+        assert_eq!(protocol_codename(30), Some("Bell"));
+        assert_eq!(protocol_codename(28), Some("Adapter"));
+        assert_eq!(protocol_codename(27), Some("Zipper"));
+        assert_eq!(protocol_codename(26), Some("Yardstick"));
+        assert_eq!(protocol_codename(25), Some("X-Ray"));
+        assert_eq!(protocol_codename(22), Some("Lyra"));
+        assert_eq!(protocol_codename(29), None);
+
+        assert_eq!(
+            status_for_version("soroban-sdk", "29.0.0").unwrap().1,
+            VersionIssue::SecurityOnly
+        );
+        for major in [26, 27, 28] {
+            assert_eq!(
+                status_for_version("soroban-sdk", &format!("{major}.0.0"))
+                    .unwrap()
+                    .1,
+                VersionIssue::EndOfLife
+            );
+        }
     }
 }

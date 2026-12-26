@@ -58,6 +58,11 @@ pub struct ParsedManifest {
 
 /// Parse a single Cargo.toml file and return all tracked Stellar dependencies.
 pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
+    parse_manifest_for_crates(path, TRACKED_CRATES)
+}
+
+/// Parse a single Cargo.toml file and return dependencies matching `crates`.
+pub fn parse_manifest_for_crates(path: &Path, crates: &[&str]) -> Result<ParsedManifest> {
     let content =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
 
@@ -76,13 +81,19 @@ pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
 
     for (key, section) in top_sections {
         if let Some(table) = doc.get(key) {
-            collect_from_table(table, section, false, &mut deps);
+            collect_from_table(table, section, false, crates, &mut deps);
         }
     }
 
     // [workspace.dependencies]
     if let Some(table) = doc.get("workspace").and_then(|w| w.get("dependencies")) {
-        collect_from_table(table, DepSection::WorkspaceDependencies, true, &mut deps);
+        collect_from_table(
+            table,
+            DepSection::WorkspaceDependencies,
+            true,
+            crates,
+            &mut deps,
+        );
     }
 
     // [target.<cfg>.(dependencies|dev-dependencies|build-dependencies)]
@@ -100,6 +111,7 @@ pub fn parse_manifest(path: &Path) -> Result<ParsedManifest> {
                             kind: kind.to_string(),
                         },
                         false,
+                        crates,
                         &mut deps,
                     );
                 }
@@ -117,6 +129,7 @@ fn collect_from_table(
     item: &Item,
     section: DepSection,
     is_workspace_dep: bool,
+    crates: &[&str],
     out: &mut Vec<FoundDep>,
 ) {
     let Some(table) = item.as_table_like() else {
@@ -125,7 +138,7 @@ fn collect_from_table(
 
     for (dep_key, value) in table.iter() {
         let real_name = extract_package_name(value).unwrap_or(dep_key);
-        if !TRACKED_CRATES.contains(&real_name) {
+        if !crates.contains(&real_name) {
             continue;
         }
         let Some(version) = extract_version(value) else {

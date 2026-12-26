@@ -1,10 +1,8 @@
 # Driftwatch
 
-**Stellar/Soroban SDK drift scanner.**
+**Stellar/Soroban SDK drift scanner, toolchain alignment doctor, and release hygiene fixer.**
 
-Scan a Rust workspace for outdated, end-of-life, or CVE-affected Stellar SDK
-versions. Applies safe patch-level fixes in place. Integrates into CI with
-a structured JSON output mode and predictable exit codes.
+Scan a Rust + TypeScript Stellar workspace for outdated, end-of-life, or CVE-affected Stellar SDKs, detect `stellar-cli` / `rust-toolchain.toml` / workspace SDK skew, audit Soroban `[profile.release]` security settings (`overflow-checks = true`, WASM optimization, `testutils` leakage), and apply safe fixes in place.
 
 ---
 
@@ -194,8 +192,62 @@ GitHub Actions example with GitHub Code Scanning (`upload-sarif`):
 
 ## Tracked crates
 
+Rust (`Cargo.toml` / `Cargo.lock`):
 `soroban-sdk`, `soroban-spec`, `soroban-token-sdk`, `stellar-sdk`,
 `stellar-xdr`, `soroban-client`
+
+JavaScript / TypeScript (`package.json`):
+`@stellar/stellar-sdk`, `soroban-client` (legacy), `stellar-sdk` (legacy)
+
+---
+
+## Stellar Doctor (`driftwatch doctor`)
+
+Run the full Stellar-native diagnostic suite:
+
+```bash
+driftwatch doctor [PATH]
+```
+
+Flags:
+- `--format text|json|sarif` (`--json` shorthand for `--format json`)
+- `--fail-on any|eol|cve`
+- `--exclude <DIR>` (repeatable)
+- `--no-lockfile`
+- `--no-cli-check` — skip checking locally installed `stellar` / `soroban` CLI
+- `--db <PATH>` — layer an external JSON database overlay (or set `DRIFTWATCH_DB`)
+- `--no-exit-code`
+
+### Diagnostic Rules
+
+| Rule | Category | Severity | Fixable | Description |
+|------|----------|----------|---------|-------------|
+| `SOROBAN-001` | Security Hygiene | `ERROR` | Yes | Missing `overflow-checks = true` in `[profile.release]` |
+| `SOROBAN-002` | Security Hygiene | `WARN` | Yes | Missing recommended Soroban WASM `[profile.release]` keys (`opt-level = "z"`, `lto`, `panic = "abort"`, `strip`, `debug = 0`, `codegen-units = 1`) |
+| `SOROBAN-003` | Security Hygiene | `WARN` | No | `soroban-sdk` `testutils` feature enabled outside `[dev-dependencies]` |
+| `SOROBAN-004` | Workspace Skew | `ERROR` | No | Mixed `soroban-sdk` majors, companion crate mismatch, or transitive duplicate `soroban-sdk`/`stellar-xdr` majors in `Cargo.lock` |
+| `SOROBAN-005` | Toolchain Alignment | `ERROR` | No | Local `stellar` / `soroban` CLI major mismatches workspace `soroban-sdk` |
+| `SOROBAN-006` | Toolchain Alignment | `WARN` | No | GitHub Actions workflow pins a mismatched `stellar-cli` / `soroban-cli` major |
+| `SOROBAN-007` | Toolchain Alignment | `WARN` | No | `rust-toolchain.toml` missing or using legacy WASM target instead of `wasm32v1-none` |
+| `SOROBAN-008` | Frontend SDK | `WARN` | No | Deprecated `soroban-client` or unscoped `stellar-sdk` npm package |
+| `SOROBAN-009` | Frontend SDK | `ERROR`/`WARN` | No | `@stellar/stellar-sdk` on EOL or security-only major version |
+| `SOROBAN-010` | Workspace Skew | `ERROR`/`WARN` | No | OpenZeppelin Stellar Contracts (`stellar-tokens`, `stellar-access`, `stellar-contract-utils`, `stellar-macros`) EOL, outdated vs `0.8.x`, or minor-skewed |
+
+### Auto-fix `[profile.release]` hygiene
+
+```bash
+driftwatch fix --hygiene          # fix SOROBAN-001 / SOROBAN-002 in place
+driftwatch fix --all --dry-run    # preview both SDK patch bumps and hygiene fixes
+```
+
+### External JSON Database Overlay
+
+Export the built-in matrix & CVE database, customize or update it in CI, and pass it via `--db`:
+
+```bash
+driftwatch db export > driftwatch-db.json
+driftwatch doctor --db driftwatch-db.json
+```
 
 ---
 

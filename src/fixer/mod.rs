@@ -19,13 +19,14 @@
 //!    applied automatically, because they may require code changes.
 //! 3. Files that fail to re-parse after the edit are not written.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use colored::Colorize;
 use semver::Version;
 
+use crate::checks::CheckDiagnostic;
 use crate::db::parse_cargo_version;
 use crate::scanner::{DepSection, Finding};
 
@@ -35,6 +36,13 @@ pub struct FixSummary {
     pub files_modified: usize,
     pub deps_fixed: usize,
     pub deps_skipped_major: usize,
+}
+
+/// Summary of `[profile.release]` hygiene fixes applied or planned.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct HygieneFixSummary {
+    pub files_modified: usize,
+    pub keys_added: usize,
 }
 
 /// Apply fixes for all findings that have a `recommended_version`.
@@ -246,6 +254,129 @@ fn update_version_in_doc(
     false
 }
 
+/// Apply `[profile.release]` Soroban security & WASM hygiene fixes for `SOROBAN-001`
+/// and `SOROBAN-002` diagnostics.
+pub fn apply_profile_hygiene_fixes(
+    diagnostics: &[CheckDiagnostic],
+    dry_run: bool,
+) -> Result<HygieneFixSummary> {
+    let target_paths: BTreeSet<PathBuf> = diagnostics
+        .iter()
+        .filter(|d| matches!(d.rule_id.as_str(), "SOROBAN-001" | "SOROBAN-002"))
+        .map(|d| d.path.clone())
+        .collect();
+
+    if target_paths.is_empty() {
+        return Ok(HygieneFixSummary::default());
+    }
+
+    let mut summary = HygieneFixSummary::default();
+    for path in target_paths {
+        let added = fix_release_profile_manifest(&path, dry_run)?;
+        if added > 0 {
+            summary.files_modified += 1;
+            summary.keys_added += added;
+        }
+    }
+
+    Ok(summary)
+}
+
+fn fix_release_profile_manifest(path: &Path, dry_run: bool) -> Result<usize> {
+    let content =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut doc: toml_edit::DocumentMut = content
+        .parse()
+        .with_context(|| format!("parsing {}", path.display()))?;
+
+    let root_table = doc.as_table_mut();
+    if !root_table.contains_key("profile") {
+        let mut profile = toml_edit::Table::new();
+        profile.set_implicit(true);
+        root_table.insert("profile", toml_edit::Item::Table(profile));
+    }
+
+    let profile_table = root_table
+        .get_mut("profile")
+        .and_then(|v| v.as_table_mut())
+        .with_context(|| format!("[profile] in {} is not a table", path.display()))?;
+
+    if !profile_table.contains_key("release") {
+        profile_table.insert("release", toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+
+    let release = profile_table
+        .get_mut("release")
+        .and_then(|v| v.as_table_mut())
+        .with_context(|| format!("[profile.release] in {} is not a table", path.display()))?;
+
+    let mut added_keys: Vec<&'static str> = Vec::new();
+
+    if release.get("overflow-checks").and_then(|v| v.as_bool()) != Some(true) {
+        if let Some(existing) = release.get_mut("overflow-checks") {
+            *existing = toml_edit::value(true);
+        } else {
+            release.insert("overflow-checks", toml_edit::value(true));
+        }
+        added_keys.push("overflow-checks = true");
+    }
+    if !release.contains_key("opt-level") {
+        release.insert("opt-level", toml_edit::value("z"));
+        added_keys.push("opt-level = \"z\"");
+    }
+    if !release.contains_key("debug") {
+        release.insert("debug", toml_edit::value(0));
+        added_keys.push("debug = 0");
+    }
+    if !release.contains_key("strip") {
+        release.insert("strip", toml_edit::value("symbols"));
+        added_keys.push("strip = \"symbols\"");
+    }
+    if !release.contains_key("debug-assertions") {
+        release.insert("debug-assertions", toml_edit::value(false));
+        added_keys.push("debug-assertions = false");
+    }
+    if !release.contains_key("panic") {
+        release.insert("panic", toml_edit::value("abort"));
+        added_keys.push("panic = \"abort\"");
+    }
+    if !release.contains_key("codegen-units") {
+        release.insert("codegen-units", toml_edit::value(1));
+        added_keys.push("codegen-units = 1");
+    }
+    if !release.contains_key("lto") {
+        release.insert("lto", toml_edit::value(true));
+        added_keys.push("lto = true");
+    }
+
+    if added_keys.is_empty() {
+        return Ok(0);
+    }
+
+    if dry_run {
+        println!(
+            "  {} {}  [profile.release] += {}",
+            "[dry-run]".dimmed(),
+            path.display(),
+            added_keys.join(", ").green()
+        );
+    } else {
+        let new_content = doc.to_string();
+        new_content
+            .parse::<toml_edit::DocumentMut>()
+            .with_context(|| format!("validating edited TOML for {}", path.display()))?;
+        std::fs::write(path, new_content).with_context(|| format!("writing {}", path.display()))?;
+        println!(
+            "  {}  {}  [profile.release] += {}",
+            "✓ fixed".green().bold(),
+            path.display().to_string().dimmed(),
+            added_keys.join(", ").green()
+        );
+    }
+
+    Ok(added_keys.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +398,8 @@ mod tests {
                 min_safe: "22.0.11",
             },
             cves: vec![],
+            custom_cves: vec![],
+            custom_min_safe: None,
             recommended_version: Some(recommended.into()),
         }
     }
@@ -353,6 +486,8 @@ soroban-sdk = { version = "22.0.5", features = ["testutils"] }
             resolved_version: None,
             issue: VersionIssue::EndOfLife,
             cves: vec![],
+            custom_cves: vec![],
+            custom_min_safe: None,
             recommended_version: Some("30.0.0".into()),
         };
         let summary = apply_fixes_detailed(&[finding], false).unwrap();
@@ -422,6 +557,8 @@ sdk = { package = "soroban-sdk", version = "^22.0.5", features = ["testutils"] }
                 min_safe: "22.0.11",
             },
             cves: vec![],
+            custom_cves: vec![],
+            custom_min_safe: None,
             recommended_version: Some("22.0.11".into()),
         };
 
@@ -432,5 +569,66 @@ sdk = { package = "soroban-sdk", version = "^22.0.5", features = ["testutils"] }
         let updated = fs::read_to_string(&cargo).unwrap();
         assert!(updated.contains("version = \"^22.0.11\""));
         assert!(updated.contains("package = \"soroban-sdk\""));
+    }
+
+    #[test]
+    fn test_hygiene_fixer_adds_and_patches_release_profile_preserving_comments() {
+        let dir = TempDir::new().unwrap();
+        let cargo = dir.path().join("Cargo.toml");
+        fs::write(
+            &cargo,
+            r#"# Workspace root
+[workspace]
+members = ["contracts/vault"]
+
+[profile.release]
+# Keep my comment
+overflow-checks = false
+"#,
+        )
+        .unwrap();
+
+        let diags = vec![
+            crate::checks::CheckDiagnostic {
+                rule_id: "SOROBAN-001".into(),
+                category: crate::checks::CheckCategory::SecurityHygiene,
+                severity: crate::checks::CheckSeverity::Error,
+                path: cargo.clone(),
+                title: "Missing overflow-checks".into(),
+                message: "msg".into(),
+                remediation: "rem".into(),
+                fixable: true,
+            },
+            crate::checks::CheckDiagnostic {
+                rule_id: "SOROBAN-002".into(),
+                category: crate::checks::CheckCategory::SecurityHygiene,
+                severity: crate::checks::CheckSeverity::Warning,
+                path: cargo.clone(),
+                title: "Incomplete release profile".into(),
+                message: "msg".into(),
+                remediation: "rem".into(),
+                fixable: true,
+            },
+        ];
+
+        // Dry run leaves file untouched
+        let dry = apply_profile_hygiene_fixes(&diags, true).unwrap();
+        assert_eq!(dry.files_modified, 1);
+        assert_eq!(dry.keys_added, 8);
+        assert!(fs::read_to_string(&cargo)
+            .unwrap()
+            .contains("overflow-checks = false"));
+
+        // Real run updates file and preserves comments
+        let real = apply_profile_hygiene_fixes(&diags, false).unwrap();
+        assert_eq!(real.files_modified, 1);
+        assert_eq!(real.keys_added, 8);
+
+        let updated = fs::read_to_string(&cargo).unwrap();
+        assert!(updated.contains("# Keep my comment"));
+        assert!(updated.contains("overflow-checks = true"));
+        assert!(updated.contains("opt-level = \"z\""));
+        assert!(updated.contains("lto = true"));
+        assert!(updated.contains("panic = \"abort\""));
     }
 }

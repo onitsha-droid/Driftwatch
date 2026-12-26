@@ -1,4 +1,5 @@
 pub mod cves;
+pub mod overlay;
 pub mod versions;
 
 use semver::{Version, VersionReq};

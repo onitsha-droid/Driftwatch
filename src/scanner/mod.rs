@@ -2,12 +2,13 @@ pub mod finder;
 pub mod lockfile;
 pub mod toml_parser;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
 use crate::db::{
     cves::cves_for,
+    overlay::{ExternalDb, OwnedCveEntry, OwnedVersionIssue},
     versions::{status_for_version, VersionIssue},
 };
 use lockfile::LockfileIndex;
@@ -21,6 +22,8 @@ pub struct ScanOptions {
     pub exclude: Vec<String>,
     /// When true, do not consult `Cargo.lock` for resolved versions.
     pub ignore_lockfile: bool,
+    /// Optional path to an external JSON database overlay.
+    pub db_path: Option<PathBuf>,
 }
 
 /// A single finding from the scan — one dependency in one file.
@@ -36,6 +39,10 @@ pub struct Finding {
     pub resolved_version: Option<String>,
     pub issue: VersionIssue,
     pub cves: Vec<&'static crate::db::cves::CveEntry>,
+    /// Additional CVEs loaded from an external `--db` overlay.
+    pub custom_cves: Vec<OwnedCveEntry>,
+    /// Owned `min_safe` string when loaded from an external `--db` overlay.
+    pub custom_min_safe: Option<String>,
     /// Recommended version to upgrade to, if applicable.
     pub recommended_version: Option<String>,
 }
@@ -47,6 +54,18 @@ impl Finding {
 
     pub fn is_actionable(&self) -> bool {
         !matches!(self.issue, VersionIssue::None)
+    }
+
+    /// Return the minimum safe version string for `KnownVulnerable` findings,
+    /// supporting both built-in static strings and external `--db` overlays.
+    pub fn min_safe_version(&self) -> Option<&str> {
+        if let Some(ref custom) = self.custom_min_safe {
+            return Some(custom.as_str());
+        }
+        match self.issue {
+            VersionIssue::KnownVulnerable { min_safe } if !min_safe.is_empty() => Some(min_safe),
+            _ => None,
+        }
     }
 }
 
@@ -66,11 +85,28 @@ pub fn scan_with_options(root: &Path, options: &ScanOptions) -> Result<Vec<Findi
     };
     let mut all_findings = Vec::new();
 
+    let effective_db_path = options.db_path.clone().or_else(|| {
+        std::env::var_os("DRIFTWATCH_DB")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    });
+    let external_db = match effective_db_path {
+        Some(ref db_path) => Some(ExternalDb::load_merged(db_path)?),
+        None => None,
+    };
+
     for path in &manifest_paths {
         match toml_parser::parse_manifest(path) {
             Ok(manifest) => {
-                let findings =
-                    analyse_manifest(&manifest, &lockfile_index, options.ignore_lockfile);
+                let findings = match external_db.as_ref() {
+                    Some(db) => analyse_manifest_with_db(
+                        &manifest,
+                        &lockfile_index,
+                        options.ignore_lockfile,
+                        db,
+                    ),
+                    None => analyse_manifest(&manifest, &lockfile_index, options.ignore_lockfile),
+                };
                 all_findings.extend(findings);
             }
             Err(e) => {
@@ -130,6 +166,74 @@ fn analyse_manifest(
             resolved_version,
             issue,
             cves,
+            custom_cves: Vec::new(),
+            custom_min_safe: None,
+            recommended_version: recommended,
+        });
+    }
+
+    findings
+}
+
+fn analyse_manifest_with_db(
+    manifest: &ParsedManifest,
+    lockfile_index: &LockfileIndex,
+    ignore_lockfile: bool,
+    db: &ExternalDb,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+
+    for dep in &manifest.deps {
+        let resolved_version = if ignore_lockfile {
+            None
+        } else {
+            lockfile_index
+                .resolve(&manifest.path, &dep.name, &dep.version)
+                .map(|v| v.to_string())
+        };
+
+        let effective_version = resolved_version.as_deref().unwrap_or(&dep.version);
+
+        let Some((_entry, owned_issue)) = db.status_for_version(&dep.name, effective_version) else {
+            continue;
+        };
+
+        let (issue, custom_min_safe, recommended) = match owned_issue {
+            OwnedVersionIssue::None => continue,
+            OwnedVersionIssue::SecurityOnly => (
+                VersionIssue::SecurityOnly,
+                None,
+                db.recommended_current_major(&dep.name),
+            ),
+            OwnedVersionIssue::EndOfLife => (
+                VersionIssue::EndOfLife,
+                None,
+                db.recommended_current_major(&dep.name),
+            ),
+            OwnedVersionIssue::KnownVulnerable { min_safe } => (
+                VersionIssue::KnownVulnerable { min_safe: "" },
+                Some(min_safe.clone()),
+                Some(min_safe),
+            ),
+        };
+
+        let custom_cves = db
+            .cves_for(&dep.name, effective_version)
+            .into_iter()
+            .cloned()
+            .collect();
+
+        findings.push(Finding {
+            manifest_path: manifest.path.clone(),
+            crate_name: dep.name.clone(),
+            dep_key: dep.dep_key.clone(),
+            section: dep.section.clone(),
+            current_version: dep.version.clone(),
+            resolved_version,
+            issue,
+            cves: Vec::new(),
+            custom_cves,
+            custom_min_safe,
             recommended_version: recommended,
         });
     }
@@ -292,6 +396,7 @@ soroban-sdk = "20.5.0"
             &ScanOptions {
                 exclude: vec!["examples".to_string()],
                 ignore_lockfile: false,
+                db_path: None,
             },
         )
         .unwrap();

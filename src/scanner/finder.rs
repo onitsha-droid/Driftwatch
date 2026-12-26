@@ -24,6 +24,11 @@ pub fn find_lockfiles(root: &Path, extra_excludes: &[String]) -> Result<Vec<Path
     find_named_files(root, "Cargo.lock", extra_excludes)
 }
 
+/// Find all `package.json` files under `root`, skipping default and `extra_excludes` directories.
+pub fn find_package_jsons(root: &Path, extra_excludes: &[String]) -> Result<Vec<PathBuf>> {
+    find_named_files(root, "package.json", extra_excludes)
+}
+
 fn find_named_files(
     root: &Path,
     file_name: &str,

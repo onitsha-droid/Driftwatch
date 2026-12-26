@@ -7,10 +7,19 @@ src/
 ├── main.rs                  CLI entry point (clap 4 derive)
 │
 ├── db/
-│   ├── versions.rs          SDK version matrix: status, protocol pairing,
-│   │                        min safe patch per major
-│   └── cves.rs              CVE database: affected semver range, fixed_in,
-│                            severity, advisory URL
+│   ├── versions.rs          Rust & JS/TS SDK version matrix: status, protocol
+│   │                        pairing, min safe patch per major
+│   ├── cves.rs              Built-in CVE database: affected semver range,
+│   │                        fixed_in, severity, advisory URL
+│   └── overlay.rs           External JSON DB export/merge overlay (--db / DRIFTWATCH_DB)
+│
+├── checks/
+│   ├── profile.rs           SOROBAN-001..003: [profile.release] overflow-checks,
+│   │                        WASM optimization flags, testutils leakage
+│   ├── skew.rs              SOROBAN-004: workspace SDK & companion crate skew
+│   ├── toolchain.rs         SOROBAN-005..007: stellar-cli, CI workflow, rust-toolchain.toml
+│   ├── frontend.rs          SOROBAN-008..009: package.json Stellar JS/TS SDK checks
+│   └── mod.rs               Doctor orchestrator (run_doctor -> DoctorReport)
 │
 ├── scanner/
 │   ├── finder.rs            WalkDir-based Cargo.toml & Cargo.lock discovery
