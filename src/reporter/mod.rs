@@ -358,7 +358,7 @@ pub fn print_json(findings: &[Finding]) {
     println!("{}", to_json_string(findings));
 }
 
-fn to_json_string(findings: &[Finding]) -> String {
+pub fn to_json_string(findings: &[Finding]) -> String {
     let json_findings = build_json_findings(findings);
     serde_json::to_string_pretty(&json_findings).unwrap()
 }
@@ -369,7 +369,7 @@ struct JsonDoctorReport<'a> {
     diagnostics: &'a [CheckDiagnostic],
 }
 
-fn doctor_to_json_string(report: &DoctorReport) -> String {
+pub fn doctor_to_json_string(report: &DoctorReport) -> String {
     let payload = JsonDoctorReport {
         sdk_findings: build_json_findings(&report.sdk_findings),
         diagnostics: &report.diagnostics,

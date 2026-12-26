@@ -263,6 +263,18 @@ ignore_crates = ["stellar-xdr"]
 
 ---
 
+### AI Agent Integration (`driftwatch mcp` & `SKILL.md`)
+
+Run Driftwatch as a Model Context Protocol (MCP) stdio server:
+
+```bash
+driftwatch mcp
+```
+
+Exposes `driftwatch_doctor`, `driftwatch_scan`, `driftwatch_fix`, and `driftwatch_matrix` over JSON-RPC 2.0 stdio. An agent skill is also provided at [`skills/driftwatch/SKILL.md`](skills/driftwatch/SKILL.md).
+
+---
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). To add a new CVE entry, edit

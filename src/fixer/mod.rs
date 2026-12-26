@@ -25,13 +25,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use colored::Colorize;
 use semver::Version;
+use serde::Serialize;
 
 use crate::checks::CheckDiagnostic;
 use crate::db::parse_cargo_version;
 use crate::scanner::{DepSection, Finding};
 
 /// Summary of actions taken (or planned in dry-run mode) by the fixer.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct FixSummary {
     pub files_modified: usize,
     pub deps_fixed: usize,
@@ -41,7 +42,7 @@ pub struct FixSummary {
 }
 
 /// Summary of `[profile.release]` hygiene fixes applied or planned.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct HygieneFixSummary {
     pub files_modified: usize,
     pub keys_added: usize,
@@ -56,6 +57,19 @@ pub fn apply_fixes(findings: &[Finding], dry_run: bool) -> Result<usize> {
 /// Apply fixes for all findings that have a `recommended_version` and return
 /// a detailed `FixSummary`.
 pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSummary> {
+    apply_fixes_with_verbosity(findings, dry_run, true)
+}
+
+/// Silent variant of `apply_fixes_detailed` for machine/MCP callers where stdout must stay clean.
+pub fn apply_fixes_quiet(findings: &[Finding], dry_run: bool) -> Result<FixSummary> {
+    apply_fixes_with_verbosity(findings, dry_run, false)
+}
+
+fn apply_fixes_with_verbosity(
+    findings: &[Finding],
+    dry_run: bool,
+    verbose: bool,
+) -> Result<FixSummary> {
     // Group findings by manifest path in deterministic order so we do one file write per manifest
     let mut by_file: BTreeMap<&Path, Vec<&Finding>> = BTreeMap::new();
 
@@ -70,7 +84,9 @@ pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSu
     }
 
     if by_file.is_empty() {
-        println!("{}", "Nothing to fix.".green());
+        if verbose {
+            println!("{}", "Nothing to fix.".green());
+        }
         return Ok(FixSummary::default());
     }
 
@@ -78,7 +94,7 @@ pub fn apply_fixes_detailed(findings: &[Finding], dry_run: bool) -> Result<FixSu
     let mut lockfile_crates: BTreeSet<String> = BTreeSet::new();
 
     for (path, file_findings) in &by_file {
-        match fix_manifest(path, file_findings, dry_run) {
+        match fix_manifest(path, file_findings, dry_run, verbose) {
             Ok(file_summary) => {
                 if file_summary.deps_fixed > 0 {
                     summary.files_modified += 1;
@@ -103,7 +119,12 @@ struct FileFixOutcome {
     lockfile_crates: Vec<String>,
 }
 
-fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<FileFixOutcome> {
+fn fix_manifest(
+    path: &Path,
+    findings: &[&Finding],
+    dry_run: bool,
+    verbose: bool,
+) -> Result<FileFixOutcome> {
     let content =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
 
@@ -133,13 +154,15 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<Fil
 
         if let (Some(cv), Some(rv)) = (current_v, recommended_v) {
             if cv.major != rv.major {
-                println!(
-                    "  {} {} {} → {} requires a major version bump — apply manually.",
-                    "↑ SKIP".yellow(),
-                    finding.crate_name,
-                    finding.current_version.red(),
-                    recommended.green()
-                );
+                if verbose {
+                    println!(
+                        "  {} {} {} → {} requires a major version bump — apply manually.",
+                        "↑ SKIP".yellow(),
+                        finding.crate_name,
+                        finding.current_version.red(),
+                        recommended.green()
+                    );
+                }
                 outcome.deps_skipped_major += 1;
                 continue;
             }
@@ -159,24 +182,26 @@ fn fix_manifest(path: &Path, findings: &[&Finding], dry_run: bool) -> Result<Fil
             if finding.resolved_version.is_some() {
                 outcome.lockfile_crates.push(finding.crate_name.clone());
             }
-            if dry_run {
-                println!(
-                    "  {} {}  {} {} → {}",
-                    "[dry-run]".dimmed(),
-                    path.display(),
-                    finding.crate_name.bold(),
-                    finding.current_version.red(),
-                    replacement.green()
-                );
-            } else {
-                println!(
-                    "  {}  {} {}  {} → {}",
-                    "✓ fixed".green().bold(),
-                    path.display().to_string().dimmed(),
-                    finding.crate_name.bold(),
-                    finding.current_version.red(),
-                    replacement.green()
-                );
+            if verbose {
+                if dry_run {
+                    println!(
+                        "  {} {}  {} {} → {}",
+                        "[dry-run]".dimmed(),
+                        path.display(),
+                        finding.crate_name.bold(),
+                        finding.current_version.red(),
+                        replacement.green()
+                    );
+                } else {
+                    println!(
+                        "  {}  {} {}  {} → {}",
+                        "✓ fixed".green().bold(),
+                        path.display().to_string().dimmed(),
+                        finding.crate_name.bold(),
+                        finding.current_version.red(),
+                        replacement.green()
+                    );
+                }
             }
         }
     }
@@ -270,6 +295,22 @@ pub fn apply_profile_hygiene_fixes(
     diagnostics: &[CheckDiagnostic],
     dry_run: bool,
 ) -> Result<HygieneFixSummary> {
+    apply_profile_hygiene_with_verbosity(diagnostics, dry_run, true)
+}
+
+/// Silent variant of `apply_profile_hygiene_fixes` for machine/MCP callers.
+pub fn apply_profile_hygiene_fixes_quiet(
+    diagnostics: &[CheckDiagnostic],
+    dry_run: bool,
+) -> Result<HygieneFixSummary> {
+    apply_profile_hygiene_with_verbosity(diagnostics, dry_run, false)
+}
+
+fn apply_profile_hygiene_with_verbosity(
+    diagnostics: &[CheckDiagnostic],
+    dry_run: bool,
+    verbose: bool,
+) -> Result<HygieneFixSummary> {
     let target_paths: BTreeSet<PathBuf> = diagnostics
         .iter()
         .filter(|d| matches!(d.rule_id.as_str(), "SOROBAN-001" | "SOROBAN-002"))
@@ -282,7 +323,7 @@ pub fn apply_profile_hygiene_fixes(
 
     let mut summary = HygieneFixSummary::default();
     for path in target_paths {
-        let added = fix_release_profile_manifest(&path, dry_run)?;
+        let added = fix_release_profile_manifest(&path, dry_run, verbose)?;
         if added > 0 {
             summary.files_modified += 1;
             summary.keys_added += added;
@@ -292,7 +333,7 @@ pub fn apply_profile_hygiene_fixes(
     Ok(summary)
 }
 
-fn fix_release_profile_manifest(path: &Path, dry_run: bool) -> Result<usize> {
+fn fix_release_profile_manifest(path: &Path, dry_run: bool, verbose: bool) -> Result<usize> {
     let content =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut doc: toml_edit::DocumentMut = content
@@ -364,24 +405,28 @@ fn fix_release_profile_manifest(path: &Path, dry_run: bool) -> Result<usize> {
     }
 
     if dry_run {
-        println!(
-            "  {} {}  [profile.release] += {}",
-            "[dry-run]".dimmed(),
-            path.display(),
-            added_keys.join(", ").green()
-        );
+        if verbose {
+            println!(
+                "  {} {}  [profile.release] += {}",
+                "[dry-run]".dimmed(),
+                path.display(),
+                added_keys.join(", ").green()
+            );
+        }
     } else {
         let new_content = doc.to_string();
         new_content
             .parse::<toml_edit::DocumentMut>()
             .with_context(|| format!("validating edited TOML for {}", path.display()))?;
         std::fs::write(path, new_content).with_context(|| format!("writing {}", path.display()))?;
-        println!(
-            "  {}  {}  [profile.release] += {}",
-            "✓ fixed".green().bold(),
-            path.display().to_string().dimmed(),
-            added_keys.join(", ").green()
-        );
+        if verbose {
+            println!(
+                "  {}  {}  [profile.release] += {}",
+                "✓ fixed".green().bold(),
+                path.display().to_string().dimmed(),
+                added_keys.join(", ").green()
+            );
+        }
     }
 
     Ok(added_keys.len())

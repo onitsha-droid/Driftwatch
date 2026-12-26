@@ -174,6 +174,9 @@ enum Commands {
         action: DbCommands,
     },
 
+    /// Start a Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
+    Mcp,
+
     /// Show the built-in version matrix and known CVEs.
     Matrix,
 
@@ -266,6 +269,9 @@ fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&db)?);
             }
         },
+        Commands::Mcp => {
+            driftwatch::mcp::run_stdio_server()?;
+        }
         Commands::Matrix => {
             cmd_matrix();
         }

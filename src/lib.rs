@@ -4,5 +4,6 @@ pub mod checks;
 pub mod config;
 pub mod db;
 pub mod fixer;
+pub mod mcp;
 pub mod reporter;
 pub mod scanner;
