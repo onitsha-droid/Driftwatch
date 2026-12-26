@@ -251,6 +251,18 @@ driftwatch doctor --db driftwatch-db.json
 
 ---
 
+### Configuration (`.driftwatch.toml`)
+
+Place an optional `.driftwatch.toml` at your repository root to suppress specific rules, ignore crates, or exclude directories:
+
+```toml
+exclude = ["examples", "fixtures"]
+ignore_rules = ["SOROBAN-007"]
+ignore_crates = ["stellar-xdr"]
+```
+
+---
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). To add a new CVE entry, edit

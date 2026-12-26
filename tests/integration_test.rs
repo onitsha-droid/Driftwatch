@@ -617,3 +617,65 @@ version = "25.3.0"
         .contains("stellar-tokens 0.6.0"));
     assert!(diags.iter().any(|d| d["rule_id"] == "SOROBAN-010"));
 }
+
+#[test]
+fn driftwatch_toml_suppresses_rules_and_excludes_dirs() {
+    use std::fs;
+    use std::process::Command;
+    use tempfile::TempDir;
+
+    let bin = env!("CARGO_BIN_EXE_driftwatch");
+    let tmp = TempDir::new().unwrap();
+
+    fs::create_dir_all(tmp.path().join("examples/old")).unwrap();
+    fs::write(
+        tmp.path().join(".driftwatch.toml"),
+        "exclude = [\"examples\"]\nignore_rules = [\"SOROBAN-003\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        r#"[package]
+name = "vault"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soroban-sdk = { version = "30.0.0", features = ["testutils"] }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+"#,
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join("examples/old/Cargo.toml"),
+        "[package]\nname = \"ex\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsoroban-sdk = \"20.0.0\"\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin)
+        .args([
+            "doctor",
+            tmp.path().to_str().unwrap(),
+            "--json",
+            "--no-cli-check",
+            "--no-exit-code",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(val["sdk_findings"].as_array().unwrap().is_empty());
+    assert!(val["diagnostics"].as_array().unwrap().is_empty());
+}

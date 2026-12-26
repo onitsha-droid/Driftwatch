@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::Serialize;
 
+use crate::config::DriftwatchConfig;
 use crate::scanner::{self, Finding, ScanOptions};
 
 /// Severity of a `CheckDiagnostic`.
@@ -116,23 +117,42 @@ impl DoctorReport {
 
 /// Run the full Stellar-native doctor suite on `root`.
 pub fn run_doctor(root: &Path, options: &DoctorOptions) -> Result<DoctorReport> {
+    let config = DriftwatchConfig::load_from_root(root)?;
+    let mut effective_options = options.clone();
+    effective_options
+        .exclude
+        .extend(config.exclude.iter().cloned());
+
     let scan_opts = ScanOptions {
-        exclude: options.exclude.clone(),
-        ignore_lockfile: options.ignore_lockfile,
-        db_path: options.db_path.clone(),
+        exclude: effective_options.exclude.clone(),
+        ignore_lockfile: effective_options.ignore_lockfile,
+        db_path: effective_options.db_path.clone(),
     };
 
     let sdk_findings = scanner::scan_with_options(root, &scan_opts)?;
 
     let mut diagnostics = Vec::new();
-    diagnostics.extend(profile::check_workspace_profiles(root, &options.exclude)?);
+    diagnostics.extend(profile::check_workspace_profiles(
+        root,
+        &effective_options.exclude,
+    )?);
     diagnostics.extend(skew::check_workspace_skew(
         root,
-        &options.exclude,
-        options.ignore_lockfile,
+        &effective_options.exclude,
+        effective_options.ignore_lockfile,
     )?);
-    diagnostics.extend(toolchain::check_toolchain_alignment(root, options)?);
-    diagnostics.extend(frontend::check_frontend_sdks(root, &options.exclude)?);
+    diagnostics.extend(toolchain::check_toolchain_alignment(
+        root,
+        &effective_options,
+    )?);
+    diagnostics.extend(frontend::check_frontend_sdks(
+        root,
+        &effective_options.exclude,
+    )?);
+
+    if !config.ignore_rules.is_empty() {
+        diagnostics.retain(|d| !config.ignore_rules.iter().any(|r| r == &d.rule_id));
+    }
 
     diagnostics.sort_by(|a, b| {
         a.severity

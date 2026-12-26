@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::config::DriftwatchConfig;
 use crate::db::{
     cves::cves_for,
     overlay::{ExternalDb, OwnedCveEntry, OwnedVersionIssue},
@@ -77,11 +78,15 @@ pub fn scan(root: &Path) -> Result<Vec<Finding>> {
 
 /// Run a full scan over a directory tree with explicit `ScanOptions`.
 pub fn scan_with_options(root: &Path, options: &ScanOptions) -> Result<Vec<Finding>> {
-    let manifest_paths = finder::find_manifests_with_excludes(root, &options.exclude)?;
+    let config = DriftwatchConfig::load_from_root(root)?;
+    let mut effective_excludes = options.exclude.clone();
+    effective_excludes.extend(config.exclude.iter().cloned());
+
+    let manifest_paths = finder::find_manifests_with_excludes(root, &effective_excludes)?;
     let lockfile_index = if options.ignore_lockfile {
         LockfileIndex::default()
     } else {
-        LockfileIndex::from_root(root, &options.exclude)
+        LockfileIndex::from_root(root, &effective_excludes)
     };
     let mut all_findings = Vec::new();
 
@@ -113,6 +118,10 @@ pub fn scan_with_options(root: &Path, options: &ScanOptions) -> Result<Vec<Findi
                 eprintln!("⚠  Could not parse {}: {}", path.display(), e);
             }
         }
+    }
+
+    if !config.ignore_crates.is_empty() {
+        all_findings.retain(|f| !config.ignore_crates.iter().any(|c| c == &f.crate_name));
     }
 
     // Sort: CVEs first, then EOL, then security-only; alphabetical within
