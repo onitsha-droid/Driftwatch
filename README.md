@@ -124,13 +124,17 @@ driftwatch matrix
 ```
 
 ```
-  crate                major  status       protocol    cli      min safe patch
-  ─────────────────────────────────────────────────────────────────────────────
-  soroban-sdk          v30    current      proto-30    v30      —
-  soroban-sdk          v22    sec-only     proto-22    v22      22.0.11
-  soroban-sdk          v21    eol          proto-21    —        —
-  soroban-sdk          v20    eol          proto-20    —        —
+  crate                major  status     protocol           cli       min safe patch
+  ──────────────────────────────────────────────────────────────────────────────────
+  soroban-sdk          v30    current    proto-30 (Bell)    v30       —
+  soroban-sdk          v29    sec-only   proto-29           v29       —
+  soroban-sdk          v25    sec-only   proto-25 (X-Ray)   v25       25.3.0
+  soroban-sdk          v22    sec-only   proto-22 (Lyra)    v22       22.0.11
+  soroban-sdk          v21    eol        proto-21           —         —
+  soroban-sdk          v20    eol        proto-20           —         —
 ```
+
+Also prints the JS/TS `@stellar/stellar-sdk` matrix (`v11`–`v14`).
 
 ---
 
@@ -208,11 +212,11 @@ Or with `cargo install`:
 ## Tracked crates
 
 Rust (`Cargo.toml` / `Cargo.lock`):
-`soroban-sdk`, `soroban-spec`, `soroban-token-sdk`, `stellar-sdk`,
-`stellar-xdr`, `soroban-client`
+- Core / Protocol: `soroban-sdk`, `soroban-spec`, `soroban-token-sdk`, `stellar-xdr`, `soroban-client` (legacy), `stellar-sdk` (legacy)
+- OpenZeppelin Stellar Contracts (`v0.8`): `stellar-tokens`, `stellar-access`, `stellar-contract-utils`, `stellar-macros`
 
 JavaScript / TypeScript (`package.json`):
-`@stellar/stellar-sdk`, `@stellar/freighter-api` (legacy → Varial), `soroban-client` (legacy), `stellar-sdk` (legacy)
+- `@stellar/stellar-sdk`, `@stellar/freighter-api` (legacy → Varial), `soroban-client` (legacy), `stellar-sdk` (legacy)
 
 ---
 
@@ -286,7 +290,30 @@ Run Driftwatch as a Model Context Protocol (MCP) stdio server:
 driftwatch mcp
 ```
 
-Exposes `driftwatch_doctor`, `driftwatch_scan`, `driftwatch_fix`, and `driftwatch_matrix` over JSON-RPC 2.0 stdio. An agent skill is also provided at [`skills/driftwatch/SKILL.md`](skills/driftwatch/SKILL.md).
+Exposes `driftwatch_doctor`, `driftwatch_scan`, `driftwatch_fix`, and `driftwatch_matrix` over JSON-RPC 2.0 stdio. Register it in any MCP-compatible client:
+
+```json
+{
+  "mcpServers": {
+    "driftwatch": {
+      "command": "driftwatch",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+An agent skill is also provided at [`skills/driftwatch/SKILL.md`](skills/driftwatch/SKILL.md).
+
+---
+
+## Documentation
+
+- [Diagnostic Rules Reference (`SOROBAN-001`–`SOROBAN-010`)](docs/rules.md)
+- [Architecture & Data Flows](docs/architecture.md)
+- [Adding a CVE Entry / `--db` Overlay Guide](docs/adding-a-cve.md)
+- [Agent Skill (`SKILL.md`)](skills/driftwatch/SKILL.md)
+- [Contributing Guide](CONTRIBUTING.md)
 
 ---
 
