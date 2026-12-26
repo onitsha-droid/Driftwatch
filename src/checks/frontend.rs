@@ -50,6 +50,23 @@ pub fn check_frontend_sdks(
                 }
             }
 
+            if let Some(ver) = deps.get("@stellar/freighter-api").and_then(|v| v.as_str()) {
+                diagnostics.push(CheckDiagnostic {
+                    rule_id: "SOROBAN-008".to_string(),
+                    category: CheckCategory::FrontendSdk,
+                    severity: CheckSeverity::Warning,
+                    path: path.clone(),
+                    title: "Legacy `@stellar/freighter-api` dependency (Freighter → Varial)"
+                        .to_string(),
+                    message: format!(
+                        "`@stellar/freighter-api` ({ver}) in `{section}` targets the legacy Freighter extension; Freighter has transitioned to Varial."
+                    ),
+                    remediation: "Migrate wallet integration to Varial / the updated Stellar Wallets Kit."
+                        .to_string(),
+                    fixable: false,
+                });
+            }
+
             if let Some(ver) = deps.get("@stellar/stellar-sdk").and_then(|v| v.as_str()) {
                 if let Some((entry, issue)) = js_sdk_status(ver) {
                     match issue {
@@ -137,5 +154,26 @@ mod tests {
 
         let diags = check_frontend_sdks(dir.path(), &[]).unwrap();
         assert!(diags.is_empty());
+    }
+
+    #[test]
+    fn test_detects_legacy_freighter_api() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(
+            dir.path().join("package.json"),
+            r#"{
+  "name": "dapp",
+  "dependencies": {
+    "@stellar/stellar-sdk": "^14.0.0",
+    "@stellar/freighter-api": "^2.0.0"
+  }
+}"#,
+        )
+        .unwrap();
+
+        let diags = check_frontend_sdks(dir.path(), &[]).unwrap();
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].rule_id, "SOROBAN-008");
+        assert!(diags[0].message.contains("Varial"));
     }
 }

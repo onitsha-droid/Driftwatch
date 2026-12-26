@@ -197,7 +197,7 @@ Rust (`Cargo.toml` / `Cargo.lock`):
 `stellar-xdr`, `soroban-client`
 
 JavaScript / TypeScript (`package.json`):
-`@stellar/stellar-sdk`, `soroban-client` (legacy), `stellar-sdk` (legacy)
+`@stellar/stellar-sdk`, `@stellar/freighter-api` (legacy → Varial), `soroban-client` (legacy), `stellar-sdk` (legacy)
 
 ---
 
@@ -229,7 +229,7 @@ Flags:
 | `SOROBAN-005` | Toolchain Alignment | `ERROR` | No | Local `stellar` / `soroban` CLI major mismatches workspace `soroban-sdk` |
 | `SOROBAN-006` | Toolchain Alignment | `WARN` | No | GitHub Actions workflow pins a mismatched `stellar-cli` / `soroban-cli` major |
 | `SOROBAN-007` | Toolchain Alignment | `WARN` | No | `rust-toolchain.toml` missing or using legacy WASM target instead of `wasm32v1-none` |
-| `SOROBAN-008` | Frontend SDK | `WARN` | No | Deprecated `soroban-client` or unscoped `stellar-sdk` npm package |
+| `SOROBAN-008` | Frontend SDK | `WARN` | No | Deprecated `soroban-client`, unscoped `stellar-sdk`, or legacy `@stellar/freighter-api` (→ Varial) npm package |
 | `SOROBAN-009` | Frontend SDK | `ERROR`/`WARN` | No | `@stellar/stellar-sdk` on EOL or security-only major version |
 | `SOROBAN-010` | Workspace Skew | `ERROR`/`WARN` | No | OpenZeppelin Stellar Contracts (`stellar-tokens`, `stellar-access`, `stellar-contract-utils`, `stellar-macros`) EOL, outdated vs `0.8.x`, or minor-skewed |
 
