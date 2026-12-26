@@ -189,11 +189,7 @@ fn has_non_dev_testutils(doc: &DocumentMut) -> bool {
     false
 }
 
-fn check_release_profile(
-    path: &Path,
-    doc: &DocumentMut,
-    diagnostics: &mut Vec<CheckDiagnostic>,
-) {
+fn check_release_profile(path: &Path, doc: &DocumentMut, diagnostics: &mut Vec<CheckDiagnostic>) {
     let release = doc
         .get("profile")
         .and_then(|p| p.as_table_like())
@@ -243,8 +239,7 @@ fn check_release_profile(
             let lto_ok = r
                 .get("lto")
                 .map(|v| {
-                    v.as_bool() == Some(true)
-                        || matches!(v.as_str(), Some("fat" | "thin" | "true"))
+                    v.as_bool() == Some(true) || matches!(v.as_str(), Some("fat" | "thin" | "true"))
                 })
                 .unwrap_or(false);
             if !lto_ok {
@@ -258,8 +253,7 @@ fn check_release_profile(
             let strip_ok = r
                 .get("strip")
                 .map(|v| {
-                    v.as_bool() == Some(true)
-                        || matches!(v.as_str(), Some("symbols" | "debuginfo"))
+                    v.as_bool() == Some(true) || matches!(v.as_str(), Some("symbols" | "debuginfo"))
                 })
                 .unwrap_or(false);
             if !strip_ok {
@@ -291,7 +285,9 @@ fn check_release_profile(
                 "`[profile.release]` is missing recommended Soroban WASM settings: {}",
                 missing.join(", ")
             ),
-            remediation: "Set recommended WASM release profile keys (or run `driftwatch fix --hygiene`).".to_string(),
+            remediation:
+                "Set recommended WASM release profile keys (or run `driftwatch fix --hygiene`)."
+                    .to_string(),
             fixable: true,
         });
     }

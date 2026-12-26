@@ -203,7 +203,8 @@ fn analyse_manifest_with_db(
 
         let effective_version = resolved_version.as_deref().unwrap_or(&dep.version);
 
-        let Some((_entry, owned_issue)) = db.status_for_version(&dep.name, effective_version) else {
+        let Some((_entry, owned_issue)) = db.status_for_version(&dep.name, effective_version)
+        else {
             continue;
         };
 

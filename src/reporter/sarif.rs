@@ -133,7 +133,6 @@ fn append_sdk_findings(
     rules_map: &mut BTreeMap<String, SarifRule>,
     results: &mut Vec<SarifResult>,
 ) {
-
     for f in findings {
         let (rule_id, level, short_desc, help_uri) = match &f.issue {
             VersionIssue::KnownVulnerable { .. } => {
@@ -220,10 +219,7 @@ fn append_sdk_findings(
     }
 }
 
-fn serialize_sarif(
-    rules_map: BTreeMap<String, SarifRule>,
-    results: Vec<SarifResult>,
-) -> String {
+fn serialize_sarif(rules_map: BTreeMap<String, SarifRule>, results: Vec<SarifResult>) -> String {
     let log = SarifLog {
         schema: SARIF_SCHEMA,
         version: "2.1.0",

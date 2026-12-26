@@ -133,7 +133,8 @@ fn detect_cli_version(override_str: Option<&str>) -> Option<Version> {
 
 fn extract_first_semver(text: &str) -> Option<Version> {
     for token in text.split_whitespace() {
-        let cleaned = token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-');
+        let cleaned =
+            token.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-');
         let cleaned = cleaned.strip_prefix('v').unwrap_or(cleaned);
         if let Ok(v) = Version::parse(cleaned) {
             return Some(v);
@@ -155,12 +156,7 @@ fn check_ci_workflows(
 
     let mut paths: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|entry| entry.path()))
-        .filter(|p| {
-            matches!(
-                p.extension().and_then(|e| e.to_str()),
-                Some("yml" | "yaml")
-            )
-        })
+        .filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("yml" | "yaml")))
         .collect();
     paths.sort();
 
@@ -199,7 +195,12 @@ fn extract_ci_cli_pin(content: &str) -> Option<Version> {
         if !(trimmed.contains("stellar-cli") || trimmed.contains("soroban-cli")) {
             continue;
         }
-        for marker in ["stellar-cli@", "soroban-cli@", "stellar-cli:", "soroban-cli:"] {
+        for marker in [
+            "stellar-cli@",
+            "soroban-cli@",
+            "stellar-cli:",
+            "soroban-cli:",
+        ] {
             if let Some(idx) = trimmed.find(marker) {
                 let after = &trimmed[idx + marker.len()..];
                 if let Some(v) = extract_first_semver(after) {
@@ -217,11 +218,7 @@ fn extract_ci_cli_pin(content: &str) -> Option<Version> {
     None
 }
 
-fn check_rust_toolchain_toml(
-    root: &Path,
-    sdk_major: u64,
-    diagnostics: &mut Vec<CheckDiagnostic>,
-) {
+fn check_rust_toolchain_toml(root: &Path, sdk_major: u64, diagnostics: &mut Vec<CheckDiagnostic>) {
     let toolchain_path = root.join("rust-toolchain.toml");
     let Ok(raw) = std::fs::read_to_string(&toolchain_path) else {
         return;

@@ -13,10 +13,7 @@ use crate::db::versions::{js_sdk_status, VersionIssue};
 use crate::scanner::finder;
 
 /// Scan `package.json` files under `root` for deprecated or outdated JS/TS Stellar SDKs.
-pub fn check_frontend_sdks(
-    root: &Path,
-    extra_excludes: &[String],
-) -> Result<Vec<CheckDiagnostic>> {
+pub fn check_frontend_sdks(root: &Path, extra_excludes: &[String]) -> Result<Vec<CheckDiagnostic>> {
     let pkg_paths = finder::find_package_jsons(root, extra_excludes)?;
     let mut diagnostics = Vec::new();
 

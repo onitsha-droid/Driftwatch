@@ -416,13 +416,9 @@ soroban-spec = "22.0.0"
         .output()
         .unwrap();
     assert!(doctor_json_out.status.success());
-    let doctor_val: serde_json::Value =
-        serde_json::from_slice(&doctor_json_out.stdout).unwrap();
+    let doctor_val: serde_json::Value = serde_json::from_slice(&doctor_json_out.stdout).unwrap();
     let diags = doctor_val["diagnostics"].as_array().unwrap();
-    let rule_ids: Vec<&str> = diags
-        .iter()
-        .filter_map(|d| d["rule_id"].as_str())
-        .collect();
+    let rule_ids: Vec<&str> = diags.iter().filter_map(|d| d["rule_id"].as_str()).collect();
     for expected in [
         "SOROBAN-001",
         "SOROBAN-002",
@@ -452,8 +448,7 @@ soroban-spec = "22.0.0"
         .output()
         .unwrap();
     assert!(doctor_sarif_out.status.success());
-    let sarif_val: serde_json::Value =
-        serde_json::from_slice(&doctor_sarif_out.stdout).unwrap();
+    let sarif_val: serde_json::Value = serde_json::from_slice(&doctor_sarif_out.stdout).unwrap();
     assert_eq!(sarif_val["version"], "2.1.0");
     assert!(sarif_val["runs"][0]["results"]
         .as_array()
@@ -483,8 +478,7 @@ soroban-spec = "22.0.0"
         ])
         .output()
         .unwrap();
-    let after_val: serde_json::Value =
-        serde_json::from_slice(&doctor_after_fix.stdout).unwrap();
+    let after_val: serde_json::Value = serde_json::from_slice(&doctor_after_fix.stdout).unwrap();
     let after_ids: Vec<&str> = after_val["diagnostics"]
         .as_array()
         .unwrap()
@@ -498,15 +492,18 @@ soroban-spec = "22.0.0"
     let export_out = Command::new(bin).args(["db", "export"]).output().unwrap();
     assert!(export_out.status.success());
     let mut db_val: serde_json::Value = serde_json::from_slice(&export_out.stdout).unwrap();
-    db_val["cves"].as_array_mut().unwrap().push(serde_json::json!({
-        "id": "CVE-2026-99999",
-        "crate_name": "soroban-sdk",
-        "affected_ranges": [{"range": ">=30.0.0, <30.0.2", "fixed_in": "30.0.2"}],
-        "fixed_in": "30.0.2",
-        "severity": "HIGH",
-        "description": "Custom CI overlay test advisory",
-        "advisory_url": "https://example.com/advisory"
-    }));
+    db_val["cves"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "id": "CVE-2026-99999",
+            "crate_name": "soroban-sdk",
+            "affected_ranges": [{"range": ">=30.0.0, <30.0.2", "fixed_in": "30.0.2"}],
+            "fixed_in": "30.0.2",
+            "severity": "HIGH",
+            "description": "Custom CI overlay test advisory",
+            "advisory_url": "https://example.com/advisory"
+        }));
     let db_file = tmp.path().join("custom-db.json");
     fs::write(&db_file, serde_json::to_string_pretty(&db_val).unwrap()).unwrap();
 
@@ -522,8 +519,7 @@ soroban-spec = "22.0.0"
         .output()
         .unwrap();
     assert!(scan_db_out.status.success());
-    let scan_db_val: serde_json::Value =
-        serde_json::from_slice(&scan_db_out.stdout).unwrap();
+    let scan_db_val: serde_json::Value = serde_json::from_slice(&scan_db_out.stdout).unwrap();
     assert!(scan_db_val
         .as_array()
         .unwrap()

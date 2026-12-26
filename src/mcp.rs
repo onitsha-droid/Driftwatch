@@ -41,7 +41,11 @@ pub fn handle_request(line: &str) -> Option<String> {
     let req: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(e) => {
-            return Some(error_response(Value::Null, -32700, &format!("Parse error: {e}")));
+            return Some(error_response(
+                Value::Null,
+                -32700,
+                &format!("Parse error: {e}"),
+            ));
         }
     };
 
@@ -129,7 +133,10 @@ fn handle_tool_call(req_id: Value, params: &Value) -> String {
     let Some(name) = params.get("name").and_then(|v| v.as_str()) else {
         return error_response(req_id, -32602, "Invalid params: missing tool name");
     };
-    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
 
     let result = match name {
         "driftwatch_doctor" => call_doctor(&args),

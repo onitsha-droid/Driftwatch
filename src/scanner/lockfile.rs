@@ -160,10 +160,8 @@ impl LockfileIndex {
                     continue;
                 }
 
-                let mut by_ver: BTreeMap<Version, Vec<String>> = versions
-                    .iter()
-                    .map(|v| (v.clone(), Vec::new()))
-                    .collect();
+                let mut by_ver: BTreeMap<Version, Vec<String>> =
+                    versions.iter().map(|v| (v.clone(), Vec::new())).collect();
 
                 for pkg in entries {
                     for dep_spec in &pkg.dependencies {
@@ -358,15 +356,18 @@ version = "25.3.0"
         assert_eq!(dups.len(), 1);
         assert_eq!(dups[0].crate_name, "soroban-sdk");
         assert_eq!(dups[0].versions_with_dependents.len(), 2);
-        assert_eq!(dups[0].versions_with_dependents[0].0, Version::new(25, 3, 0));
+        assert_eq!(
+            dups[0].versions_with_dependents[0].0,
+            Version::new(25, 3, 0)
+        );
         assert_eq!(
             dups[0].versions_with_dependents[0].1,
             vec!["stellar-tokens 0.6.0"]
         );
-        assert_eq!(dups[0].versions_with_dependents[1].0, Version::new(30, 0, 0));
         assert_eq!(
-            dups[0].versions_with_dependents[1].1,
-            vec!["vault 0.1.0"]
+            dups[0].versions_with_dependents[1].0,
+            Version::new(30, 0, 0)
         );
+        assert_eq!(dups[0].versions_with_dependents[1].1, vec!["vault 0.1.0"]);
     }
 }
