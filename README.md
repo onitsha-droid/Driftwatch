@@ -173,7 +173,22 @@ Each finding in JSON:
 
 ### SARIF 2.1.0 output & CI integration
 
-GitHub Actions example with GitHub Code Scanning (`upload-sarif`):
+GitHub Actions example with the reusable composite action:
+
+```yaml
+- uses: onitsha-droid/Driftwatch@main
+  with:
+    command: doctor
+    fail-on: cve
+    sarif-file: driftwatch.sarif
+
+- name: Upload SARIF to GitHub Code Scanning
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: driftwatch.sarif
+```
+
+Or with `cargo install`:
 
 ```yaml
 - name: Check Stellar SDK drift
